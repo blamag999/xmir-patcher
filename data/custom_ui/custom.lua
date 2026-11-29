@@ -147,7 +147,7 @@ local function management_mac(http, sys)
 	return found
 end
 
-local function lan_devices(sys)
+local function lan_devices(sys, fs)
 	local devices = {}
 	local function lookup(mac)
 		mac = normalize_mac(mac)
@@ -179,11 +179,31 @@ local function lan_devices(sys)
 	local neighbours = sys.exec("ip -4 neigh show 2>/dev/null") or ""
 	for line in neighbours:gmatch("[^\r\n]+") do
 		local ip, interface, mac, state = line:match("^(%S+)%s+dev%s+(%S+)%s+lladdr%s+(%S+)%s+(.*)")
-		if interface == lan and state:match("%f[%w]REACHABLE%f[%W]") then
+		if interface == lan and (state:match("%f[%w]REACHABLE%f[%W]")
+			or state:match("%f[%w]DELAY%f[%W]") or state:match("%f[%w]PROBE%f[%W]")) then
 			local device = lookup(mac)
 			if device then
 				device.ip = ip
 				device.active = true
+			end
+		end
+	end
+
+	-- Mark stations currently associated to Wi-Fi interfaces bridged into LAN
+	if fs and fs.dir then
+		local iter = fs.dir("/sys/class/net/" .. lan .. "/brif")
+		if iter then
+			for port in iter do
+				if port:match("^[A-Za-z0-9._%-]+$") then
+					local assoc = sys.exec("iwinfo " .. shell_quote(port) .. " assoclist 2>/dev/null") or ""
+					for line in assoc:gmatch("[^\r\n]+") do
+						local mac = line:match("^(%x%x:%x%x:%x%x:%x%x:%x%x:%x%x)%s")
+						if mac then
+							local device = lookup(mac)
+							if device then device.active = true end
+						end
+					end
+				end
 			end
 		end
 	end
@@ -214,7 +234,7 @@ local function inventory(http, sys, fs)
 	local pause_available = pause_status == "ready"
 	local pause_pending = fs.stat("/tmp/xmir-device-pause.pending") or fs.stat("/tmp/xmir-device-pause.applying")
 	local pause_verified = not pause_pending and fs.stat("/tmp/xmir-device-pause.verified") ~= nil
-	local current, results, prefixes = lan_devices(sys), {}, {}
+	local current, results, prefixes = lan_devices(sys, fs), {}, {}
 	for mac in pairs(paused) do
 		if not current[mac] then current[mac] = { mac = mac, saved_only = true } end
 	end
@@ -281,7 +301,7 @@ local function update_device_settings(http, sys, fs, action)
 		return { ok = false, err = "Select one device" }
 	end
 
-	local current = lan_devices(sys)
+	local current = lan_devices(sys, fs)
 	for mac in pairs(selected) do
 		if not current[mac] or (active_only and not current[mac].active) then
 			return { ok = false, err = "Device list changed. Refresh and select the devices again." }
@@ -662,7 +682,7 @@ function action_api()
 		end
 		if act == "device_pause" then
 			local admin = management_mac(http, sys)
-			if not admin or mac == admin or not lan_devices(sys)[mac] then
+			if not admin or mac == admin or not lan_devices(sys, require("nixio.fs"))[mac] then
 				write_raw_json('{"ok":false,"err":"Pause is unavailable for this device or management session"}')
 				return
 			end
