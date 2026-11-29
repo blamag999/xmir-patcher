@@ -216,10 +216,18 @@ Khi bật Google Sheets Sync, router lấy mẫu mỗi 5 phút và giữ lịch 
 
 | Trường | Nguồn và cách đọc |
 | --- | --- |
-| `wan_speed` | `ethtool` trên giao diện Ethernet của WAN tĩnh trong cấu hình, kể cả WAN PPPoE chạy bên trên. Hiện Mbps khi driver báo tốc độ, **Down** khi báo mất link và **Unknown** nếu không xác định được thiết bị hoặc tốc độ. WAN chuyển cổng động cần xác minh ánh xạ cổng riêng trên router. |
+| `wan_speed` | `swconfig dev switch1 port … get link` theo `misc.sw_reg.sw_wan_port` của ROM gốc, rồi dùng `ethtool` trên giao diện WAN tĩnh khi dữ liệu switch không đủ, kể cả khi PPPoE chạy bên trên. Hiện Mbps khi driver báo tốc độ, **Down** khi báo mất link và **Unknown** nếu không xác định được thiết bị hoặc tốc độ. WAN chuyển cổng động cần xác minh ánh xạ cổng riêng trên router. |
 | `ping_ms` | Thử một gói tới `1.1.1.1`, rồi `94.140.14.14` nếu lượt đầu thất bại. Khi thiếu kết quả, biểu đồ chừa khoảng trống. |
 | `clients_band` | Đếm theo MAC từ danh sách liên kết Wi-Fi và láng giềng LAN. Mục có dây cần đối chiếu bảng bridge với cổng Ethernet LAN cấu hình. MAC có bằng chứng mâu thuẫn hoặc chưa xác minh được kiểu kết nối được tính vào **Unknown**. |
 
 Cập nhật cả `Code.gs` và `Dashboard.html` trong bản triển khai Apps Script. Sheet v4 thêm ba cột cuối vào `RawSamples`. Khi chuyển từ v3, tab cũ được giữ làm backup, còn các trường gốc, `post_mig`, baseline, mốc dọn và `UnverifiedSamples` được giữ. Router cũ vẫn gửi được vào Sheet v4 với ba trường mới để trống. Hàng đợi 15 cột được bổ sung ba trường trống mà giữ nguyên ID và số byte. Dòng gộp chỉ dùng cho tổng lưu lượng.
 
 **Nghiệm thu trên CR8806 thật:** đối chiếu Mbps với một đầu cắm 100 Mbps và một đầu cắm 1 Gbps, kiểm tra mất link, thử ping hết thời gian chờ, rồi đối chiếu phân loại một máy có dây và hai thiết bị ở hai băng tần Wi-Fi. Trên bản sao Google Sheet, đối chiếu tổng UP/DOWN và cờ baseline trước và sau nâng cấp, rồi gửi lại một lô cũ.
+
+
+### Checklist tương thích ROM CR8806 6.2.33
+
+- Khi dùng `nixio.fs.mkdir` hoặc `nixio.fs.chmod`, truyền chuỗi octal như `"0700"` và `"0600"`. Kiểm tra cả thư mục dữ liệu, tệp tạm và khóa. Áp dụng cùng quy tắc khi cập nhật nhánh Pause / Resume.
+- Đối chiếu công cụ với binary thực tế trong ROM. BusyBox v1.25.1 dùng `timeout -t SECONDS ...`. Trước khi sửa Pause / Resume, kiểm tra trực tiếp cờ và khả năng của `iptables`, `ip6tables`, `conntrack` và cơ chế ECM trên router.
+- Mô phỏng Google Sheets với ô ngày trả về `Date` và chuỗi số như `42.0` trả về `Number`. Xác nhận `sample_id`, `post_mig`, UP/DOWN và ngày vẫn đúng. Chạy ca so sánh chuẩn hóa bằng `node --test google_dashboard/test/migration-coercion.test.js`.
+- Kiểm tra phân nhóm thiết bị với `REACHABLE`, `DELAY`, `PROBE` và `STALE`. Chỉ tính hàng xóm `STALE` nếu MAC vẫn có trong bảng bridge. Kiểm tra khóa quét quá 60 giây được thu hồi và khóa mới vẫn chặn quét đồng thời.

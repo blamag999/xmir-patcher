@@ -55,6 +55,30 @@ function arraysEqual_(a, b) {
   return true;
 }
 
+function sheetDateText_(value, format) {
+  if (Object.prototype.toString.call(value) === '[object Date]') {
+    const tz = SpreadsheetApp.getActiveSpreadsheet().getSpreadsheetTimeZone();
+    return Utilities.formatDate(value, tz, format);
+  }
+  return value == null ? '' : String(value);
+}
+
+function normalizeV3Cell_(value, column) {
+  if (column === 3) return sheetDateText_(value, 'yyyy-MM-dd HH:mm:ss');
+  if (column === 4) return sheetDateText_(value, 'yyyy-MM-dd');
+  if (value === '' || value == null) return '';
+  if ([2, 6, 7, 8, 9, 10, 11, 12, 14, 15].includes(column)) {
+    const numeric = Number(value);
+    if (Number.isFinite(numeric)) return numeric;
+  }
+  return String(value);
+}
+
+function verifyV3Copy_(expected, copied) {
+  return expected.length === copied.length && expected.every((value, column) =>
+    normalizeV3Cell_(value, column) === normalizeV3Cell_(copied[column], column));
+}
+
 function findSheetById_(ss, id) {
   if (id === null || id === undefined) return null;
   const sheets = ss.getSheets();
@@ -223,7 +247,9 @@ function ensureAndMigrateSheets_() {
     for (let i = 0; i < rows.length; i++) {
       const r = rows[i];
       if (srcVersion === 3) {
-        // Preserve every v3 cell, including post_mig and already-finalized samples.
+        // Keep date keys as text even if Sheets decoded the source cells as dates.
+        r[3] = sheetDateText_(r[3], 'yyyy-MM-dd HH:mm:ss');
+        r[4] = sheetDateText_(r[4], 'yyyy-MM-dd');
         convertedRows.push(r.concat(['', '', '']));
         continue;
       }
@@ -231,7 +257,7 @@ function ensureAndMigrateSheets_() {
       if (srcVersion === 1) {
         sid = String(r[0] || '');
         ts = Number(r[1]) || 0;
-        iso = String(r[2] || Utilities.formatDate(new Date(ts * 1000), tz, 'yyyy-MM-dd HH:mm:ss'));
+        iso = sheetDateText_(r[2], 'yyyy-MM-dd HH:mm:ss') || Utilities.formatDate(new Date(ts * 1000), tz, 'yyyy-MM-dd HH:mm:ss');
         dayKey = Utilities.formatDate(new Date(ts * 1000), tz, 'yyyy-MM-dd');
         bid = sid.indexOf('_') > 0 ? sid.split('_')[0] : '';
         iface = String(r[3] || '');
@@ -248,8 +274,8 @@ function ensureAndMigrateSheets_() {
         sid = String(r[0] || '');
         bid = String(r[1] || '');
         ts = Number(r[2]) || 0;
-        iso = String(r[3] || '');
-        dayKey = String(r[4] || Utilities.formatDate(new Date(ts * 1000), tz, 'yyyy-MM-dd'));
+        iso = sheetDateText_(r[3], 'yyyy-MM-dd HH:mm:ss');
+        dayKey = sheetDateText_(r[4], 'yyyy-MM-dd') || Utilities.formatDate(new Date(ts * 1000), tz, 'yyyy-MM-dd');
         iface = String(r[5] || '');
         rx = Math.max(0, Number(r[6]) || 0);
         tx = Math.max(0, Number(r[7]) || 0);
@@ -276,6 +302,7 @@ function ensureAndMigrateSheets_() {
 
   if (convertedRows.length > 0) {
     ensureRowCapacity_(tmpSheet, convertedRows.length + 1);
+    tmpSheet.getRange(2, 4, convertedRows.length, 2).setNumberFormat('@');
     tmpSheet.getRange(2, 1, convertedRows.length, HEADER_V4.length).setValues(convertedRows);
   }
   SpreadsheetApp.flush();
@@ -288,7 +315,9 @@ function ensureAndMigrateSheets_() {
   if (srcVersion === 3) {
     if (convertedRows.length) {
       const copied = tmpSheet.getRange(2, 1, convertedRows.length, HEADER_V4.length).getValues();
-      if (copied.some((row, i) => !arraysEqual_(row, convertedRows[i]))) {
+      // Compare ID, post_mig and both byte counters on every row so totals
+      // cannot change even if Sheets coerces date or numeric cells.
+      if (copied.some((row, i) => !verifyV3Copy_(convertedRows[i], row))) {
         throw new Error('migration_verify_failed: v3 rows changed during copy');
       }
     }
@@ -321,7 +350,7 @@ function ensureAndMigrateSheets_() {
 
   const dLast = daily.getLastRow();
   const dailyRows = dLast > 1 ? daily.getRange(2, 1, dLast - 1, 3).getValues() : [];
-  const dailyByDay = new Map(dailyRows.filter(row => row[0]).map(row => [String(row[0]), row]));
+  const dailyByDay = new Map(dailyRows.filter(row => row[0]).map(row => [sheetDateText_(row[0], 'yyyy-MM-dd'), row]));
   const allDays = new Set([...dailyByDay.keys(), ...Object.keys(rawDayTotals)]);
 
   let stillContiguous = true;
@@ -468,7 +497,7 @@ function recomputeSummaries_(raw, daily, monthly, affectedDaySet, baselines, las
     // Col 5=day, 7=rx_bytes, 8=tx_bytes, ..., 16=post_mig -> range(2, 5, rawLast-1, 12)
     const rawData = raw.getRange(2, 5, rawLast - 1, 12).getValues();
     for (let i = 0; i < rawData.length; i++) {
-      const d = String(rawData[i][0] || '');
+      const d = sheetDateText_(rawData[i][0], 'yyyy-MM-dd');
       if (!targetSet[d]) continue;
       const postMig = Number(rawData[i][11]) || 0;
       if (daySums[d].isBase && postMig !== 1) continue;
@@ -481,7 +510,7 @@ function recomputeSummaries_(raw, daily, monthly, affectedDaySet, baselines, las
   const dRowMap = {};
   if (dLast > 1) {
     const dKeys = daily.getRange(2, 1, dLast - 1, 1).getValues();
-    for (let i = 0; i < dKeys.length; i++) dRowMap[String(dKeys[i][0])] = i + 2;
+    for (let i = 0; i < dKeys.length; i++) dRowMap[sheetDateText_(dKeys[i][0], 'yyyy-MM-dd')] = i + 2;
   }
 
   const dAppend = [];
@@ -506,7 +535,7 @@ function recomputeSummaries_(raw, daily, monthly, affectedDaySet, baselines, las
   if (dLastNow > 1) {
     const allDays = daily.getRange(2, 1, dLastNow - 1, 3).getValues();
     for (let i = 0; i < allDays.length; i++) {
-      const dk = String(allDays[i][0] || '');
+      const dk = sheetDateText_(allDays[i][0], 'yyyy-MM-dd');
       if (dk.length < 7) continue;
       const mk = dk.slice(0, 7);
       if (!monthTotals[mk]) monthTotals[mk] = { rx: 0, tx: 0 };
@@ -519,7 +548,7 @@ function recomputeSummaries_(raw, daily, monthly, affectedDaySet, baselines, las
   const mRowMap = {};
   if (mLast > 1) {
     const mKeys = monthly.getRange(2, 1, mLast - 1, 1).getValues();
-    for (let i = 0; i < mKeys.length; i++) mRowMap[String(mKeys[i][0])] = i + 2;
+    for (let i = 0; i < mKeys.length; i++) mRowMap[sheetDateText_(mKeys[i][0], 'yyyy-MM')] = i + 2;
   }
   const mAppend = [];
   const months = Object.keys(monthTotals).sort();
@@ -698,7 +727,7 @@ function pruneOldRawSamples() {
     let newestPrunable = lastPrunedDate;
 
     for (let i = 0; i < dayCol.length; i++) {
-      const d = String(dayCol[i][0] || '');
+      const d = sheetDateText_(dayCol[i][0], 'yyyy-MM-dd');
       if (!d || d >= cutoffDate) continue;
       if (!lastPrunedDate || d > lastPrunedDate) {
         toFinalize[d] = true;
@@ -725,7 +754,7 @@ function pruneOldRawSamples() {
     const ranges = [];
     let startIdx = -1, count = 0;
     for (let i = 0; i < dayCol.length; i++) {
-      const d = String(dayCol[i][0] || '');
+      const d = sheetDateText_(dayCol[i][0], 'yyyy-MM-dd');
       if (d && d <= lastPrunedDate) {
         if (startIdx < 0) { startIdx = i + 2; count = 1; }
         else count++;
@@ -793,8 +822,8 @@ function getDashboardData_() {
       rawTrend.push({
         boot_id: String(r[1] || ''),
         ts: Number(r[2]) || 0,
-        iso: String(r[3] || ''),
-        time: String(r[3] || '').slice(11, 16),
+        iso: sheetDateText_(r[3], 'yyyy-MM-dd HH:mm:ss'),
+        time: sheetDateText_(r[3], 'yyyy-MM-dd HH:mm:ss').slice(11, 16),
         iface: String(r[5] || ''),
         cpu: Number(r[8]) || 0,
         ram: Number(r[9]) || 0,
@@ -839,7 +868,7 @@ function getDashboardData_() {
     const start = Math.max(2, dLast - 29);
     const rows = daily.getRange(start, 1, dLast - start + 1, 6).getValues();
     for (let i = 0; i < rows.length; i++) {
-      const dk = String(rows[i][0]);
+      const dk = sheetDateText_(rows[i][0], 'yyyy-MM-dd');
       const b = baselines[dk] || null;
       dailyList.push({
         date: dk,
@@ -859,7 +888,7 @@ function getDashboardData_() {
     const start = Math.max(2, mLast - 11);
     const rows = monthly.getRange(start, 1, mLast - start + 1, 6).getValues();
     for (let i = 0; i < rows.length; i++) {
-      monthlyList.push({ month: String(rows[i][0]), rx_gb: Number(rows[i][3]) || 0, tx_gb: Number(rows[i][4]) || 0, total_gb: Number(rows[i][5]) || 0 });
+      monthlyList.push({ month: sheetDateText_(rows[i][0], 'yyyy-MM'), rx_gb: Number(rows[i][3]) || 0, tx_gb: Number(rows[i][4]) || 0, total_gb: Number(rows[i][5]) || 0 });
     }
     monthlyList.sort(function(a, b) { return a.month.localeCompare(b.month); });
   }

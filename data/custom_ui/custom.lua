@@ -185,7 +185,7 @@ local function inventory(sys, fs)
 end
 
 local function save_device_settings(path, records, aliases, fs)
-	if not fs.stat(DEVICE_DIR) and not fs.mkdir(DEVICE_DIR, 448) then return false end
+	if not fs.stat(DEVICE_DIR) and not fs.mkdir(DEVICE_DIR, "0700") then return false end
 	local keys = {}
 	for mac in pairs(records) do keys[#keys + 1] = mac end
 	table.sort(keys)
@@ -197,7 +197,7 @@ local function save_device_settings(path, records, aliases, fs)
 	local tmp = path .. ".tmp"
 	local file = io.open(tmp, "w")
 	if not file then return false end
-	local written = fs.chmod(tmp, 384) and file:write(table.concat(lines))
+	local written = fs.chmod(tmp, "0600") and file:write(table.concat(lines))
 	local closed = file:close()
 	if written and closed and os.rename(tmp, path) then return true end
 	os.remove(tmp)
@@ -234,7 +234,7 @@ local function update_device_settings(http, sys, fs, action)
 		end
 	end
 
-	if not fs.mkdir(DEVICE_LOCK, 448) then
+	if not fs.mkdir(DEVICE_LOCK, "0700") then
 		return { ok = false, err = "Device settings are busy. Try again." }
 	end
 	local ok, result = pcall(function()
@@ -379,18 +379,41 @@ local function recommend_wifi(info, frequencies, scan)
 		observations = observations, recommendation = scores[1] }
 end
 
+local function acquire_wifi_scan_lock(fs)
+	if fs.mkdir(WIFI_SCAN_LOCK, "0700") then return true end
+	local stale = fs.stat(WIFI_SCAN_LOCK)
+	if not stale or not stale.mtime or os.time() - stale.mtime < 60 then return false end
+	-- The advisory lock is released when the request process exits.
+	local nixio = require("nixio")
+	local recovery = nixio.open(WIFI_SCAN_LOCK .. ".recovery", "a")
+	if not recovery then return false end
+	if not recovery:lock("tlock", 0) then
+		recovery:close()
+		return false
+	end
+	local current = fs.stat(WIFI_SCAN_LOCK)
+	local acquired
+	if not current then
+		acquired = fs.mkdir(WIFI_SCAN_LOCK, "0700")
+	elseif current.mtime and os.time() - current.mtime >= 60 then
+		acquired = fs.rmdir(WIFI_SCAN_LOCK) and fs.mkdir(WIFI_SCAN_LOCK, "0700")
+	end
+	recovery:close()
+	return acquired
+end
+
 local function scan_wifi(sys, fs, iface)
 	local selected = false
 	for _, radio in ipairs(wifi_radios(sys)) do
 		if radio == iface then selected = true; break end
 	end
 	if not selected then return { ok = false, err = "Select an available Wi-Fi interface" } end
-	if not fs.mkdir(WIFI_SCAN_LOCK, 448) then return { ok = false, err = "Another Wi-Fi scan is running" } end
+	if not acquire_wifi_scan_lock(fs) then return { ok = false, err = "Another Wi-Fi scan is running" } end
 	local ok, result = pcall(function()
 		local command = "iwinfo " .. shell_quote(iface)
-		local info = sys.exec(command .. " info 2>/dev/null") or ""
-		local frequencies = sys.exec(command .. " freqlist 2>/dev/null") or ""
-		local scan = sys.exec("timeout 18 " .. command .. " scan 2>/dev/null && printf '\\nXMIR_SCAN_OK\\n'") or ""
+		local info = sys.exec("timeout -t 3 " .. command .. " info 2>/dev/null") or ""
+		local frequencies = sys.exec("timeout -t 3 " .. command .. " freqlist 2>/dev/null") or ""
+		local scan = sys.exec("timeout -t 18 " .. command .. " scan 2>/dev/null && printf '\\nXMIR_SCAN_OK\\n'") or ""
 		if not scan:match("XMIR_SCAN_OK%s*$") then return { ok = false, err = "Wi-Fi scan failed" } end
 		return recommend_wifi(info, frequencies, scan)
 	end)
