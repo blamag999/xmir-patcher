@@ -179,6 +179,13 @@ if action == 'install':
     lmo_fname = os.path.splitext(filename)[0] + '.lmo'
     lmo.save_to_bin(fn_dir + lmo_fname)
     gw.upload(fn_dir + lmo_fname, '/tmp/' + lmo_fname)
+  custom_dir = fn_dir + 'custom_ui/'
+  if os.path.isdir(custom_dir):
+    gw.run_cmd("mkdir -p /tmp/custom_ui")
+    for cfn in os.listdir(custom_dir):
+      cpath = custom_dir + cfn
+      if os.path.isfile(cpath):
+        gw.upload(cpath, '/tmp/custom_ui/' + cfn)
 
 if action == 'install' and full_install:
   dn_www = "tmp/www"

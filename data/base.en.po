@@ -40,6 +40,7 @@ msgstr ""
 " supports IPv6 before use)"
 
 msgid "Mesh模式下不支持切换为中继模式。"
+msgstr ""
 "To ensure the best possible user experience, switching to Repeater mode is"
 " not supported in Mesh mode."
 
@@ -6251,4 +6252,961 @@ msgstr "Miquelon"
 
 msgid 0xFFEC254B
 msgstr "s"
+
+
+# ============= Xiaomi CR8806 additional strings =============
+
+msgid 0xFC563024
+msgstr "MU-MIMO (Multi-User Multiple-Input Multiple-Output) allows the router to communicate with multiple devices simultaneously, greatly improving wireless efficiency and Wi-Fi experience. Both the router and client devices must support this feature."
+
+msgid 0x8993F456
+msgstr "Some older devices do not support Wi-Fi 6 (802.11ax) properly and may fail to scan or connect. Enabling this switches to Wi-Fi 5 (802.11ac) mode for compatibility, but disables Wi-Fi 6 features such as OFDMA and BSS Coloring."
+
+# msgid 0x57F04243
+msgid "(UTC)协调世界时"
+msgstr "(UTC) Coordinated Universal Time"
+
+# msgid 0x88EB3D81
+msgid "(UTC)卡萨布兰卡"
+msgstr "(UTC) Casablanca"
+
+# msgid 0xA65C3705
+msgid "(UTC)蒙罗维亚,雷克雅未克"
+msgstr "(UTC) Monrovia, Reykjavik"
+
+# msgid 0xE39F84B2
+msgid "(UTC)都柏林,爱丁堡,里斯本,伦敦"
+msgstr "(UTC) Dublin, Edinburgh, Lisbon, London"
+
+# msgid 0x14F35CE4
+msgid "(UTC+1)中非西部"
+msgstr "(UTC+1) West Central Africa"
+
+# msgid 0xCE8BC73B
+msgid "(UTC+1)布鲁塞尔,哥本哈根,马德里,巴黎"
+msgstr "(UTC+1) Brussels, Copenhagen, Madrid, Paris"
+
+# msgid 0x3E7EE185
+msgid "(UTC+1)温得和克"
+msgstr "(UTC+1) Windhoek"
+
+# msgid 0x17D4DA12
+msgid "(UTC+1)萨拉热窝,斯科普里,华沙,萨格勒布"
+msgstr "(UTC+1) Sarajevo, Skopje, Warsaw, Zagreb"
+
+# msgid 0xE1BE43BE
+msgid "(UTC+1)贝尔格莱德,布拉迪斯拉发,布达佩斯,卢布尔雅那"
+msgstr "(UTC+1) Belgrade, Bratislava, Budapest, Ljubljana"
+
+# msgid 0x4948DFCA
+msgid "(UTC+1)阿姆斯特丹,柏林,伯尔尼,罗马,斯德歌尔摩,维也纳"
+msgstr "(UTC+1) Amsterdam, Berlin, Bern, Rome, Stockholm, Vienna"
+
+# msgid 0x4B56EC8C
+msgid "(UTC+10)关岛,莫尔兹比港"
+msgstr "(UTC+10) Guam, Port Moresby"
+
+# msgid 0xC09746BF
+msgid "(UTC+10)堪培拉,墨尔本,悉尼"
+msgstr "(UTC+10) Canberra, Melbourne, Sydney"
+
+# msgid 0x74E96A75
+msgid "(UTC+10)布里斯班"
+msgstr "(UTC+10) Brisbane"
+
+# msgid 0xA2357EB6
+msgid "(UTC+10)雅库茨克"
+msgstr "(UTC+10) Yakutsk"
+
+# msgid 0xBCA6A645
+msgid "(UTC+10)霍巴特"
+msgstr "(UTC+10) Hobart"
+
+# msgid 0x400B214B
+msgid "(UTC+10:30)澳大利亚远东标准时间"
+msgstr "(UTC+10:30) Lord Howe Island"
+
+# msgid 0x1324B781
+msgid "(UTC+11)所罗门群岛,新喀里多尼亚"
+msgstr "(UTC+11) Solomon Is., New Caledonia"
+
+# msgid 0x50FC7656
+msgid "(UTC+11)符拉迪沃斯托克"
+msgstr "(UTC+11) Vladivostok"
+
+# msgid 0x9DDA6F7B
+msgid "(UTC+11:30)诺福克岛标准时间"
+msgstr "(UTC+11:30) Norfolk Island"
+
+# msgid 0xC2127D5E
+msgid "(UTC+12)协调世界时+12"
+msgstr "(UTC+12) Coordinated Universal Time+12"
+
+# msgid 0x4A2A665D
+msgid "(UTC+12)奥克兰,惠灵顿"
+msgstr "(UTC+12) Auckland, Wellington"
+
+# msgid 0x69463A0B
+msgid "(UTC+12)斐济"
+msgstr "(UTC+12) Fiji"
+
+# msgid 0x5EC97AD1
+msgid "(UTC+12)马加丹"
+msgstr "(UTC+12) Magadan"
+
+# msgid 0xDA0109E8
+msgid "(UTC+12:45)查塔姆群岛标准时间"
+msgstr "(UTC+12:45) Chatham Islands"
+
+# msgid 0x8E2D883E
+msgid "(UTC+13)努库阿洛法"
+msgstr "(UTC+13) Nuku'alofa"
+
+# msgid 0x9528354D
+msgid "(UTC+14)基里巴斯"
+msgstr "(UTC+14) Kiritimati Island"
+
+# msgid 0x940D51C5
+msgid "(UTC+2)伊斯坦布尔"
+msgstr "(UTC+2) Istanbul"
+
+# msgid 0xDC0414AE
+msgid "(UTC+2)哈拉雷,比勒陀利亚"
+msgstr "(UTC+2) Harare, Pretoria"
+
+# msgid 0x94A8FAEF
+msgid "(UTC+2)大马士革"
+msgstr "(UTC+2) Damascus"
+
+# msgid 0x82F6DA84
+msgid "(UTC+2)安曼"
+msgstr "(UTC+2) Amman"
+
+# msgid 0x02C877BB
+msgid "(UTC+2)开罗"
+msgstr "(UTC+2) Cairo"
+
+# msgid 0x6B9E2867
+msgid "(UTC+2)明斯克"
+msgstr "(UTC+2) Minsk"
+
+# msgid 0xD6222AA9
+msgid "(UTC+2)耶路撒冷"
+msgstr "(UTC+2) Jerusalem"
+
+# msgid 0x8311387A
+msgid "(UTC+2)贝鲁特"
+msgstr "(UTC+2) Beirut"
+
+# msgid 0xEF053BCA
+msgid "(UTC+2)赫尔辛基,基辅,里加,索非亚,塔林,维尔纽斯"
+msgstr "(UTC+2) Helsinki, Kyiv, Riga, Sofia, Tallinn, Vilnius"
+
+# msgid 0x0F2365EA
+msgid "(UTC+2)雅典,布加勒斯特"
+msgstr "(UTC+2) Athens, Bucharest"
+
+# msgid 0x36F816F3
+msgid "(UTC+3)内罗毕"
+msgstr "(UTC+3) Nairobi"
+
+# msgid 0xDB316DF0
+msgid "(UTC+3)加里宁格勒"
+msgstr "(UTC+3) Kaliningrad"
+
+# msgid 0x35225CAD
+msgid "(UTC+3)巴格达"
+msgstr "(UTC+3) Baghdad"
+
+# msgid 0xFD3E81A1
+msgid "(UTC+3)科威特,利雅得"
+msgstr "(UTC+3) Kuwait, Riyadh"
+
+# msgid 0x5D390B44
+msgid "(UTC+3:30)德黑兰"
+msgstr "(UTC+3:30) Tehran"
+
+# msgid 0xC761D4E8
+msgid "(UTC+4)埃里温"
+msgstr "(UTC+4) Yerevan"
+
+# msgid 0xBB45DF89
+msgid "(UTC+4)巴库"
+msgstr "(UTC+4) Baku"
+
+# msgid 0xF5173E7E
+msgid "(UTC+4)第比利斯"
+msgstr "(UTC+4) Tbilisi"
+
+# msgid 0x72DD0FF9
+msgid "(UTC+4)莫斯科,圣彼得堡,伏尔加格勒"
+msgstr "(UTC+4) Moscow, St. Petersburg, Volgograd"
+
+# msgid 0xFF45DCF1
+msgid "(UTC+4)路易港"
+msgstr "(UTC+4) Port Louis"
+
+# msgid 0x83D874E5
+msgid "(UTC+4)阿布扎比,马斯喀特"
+msgstr "(UTC+4) Abu Dhabi, Muscat"
+
+# msgid 0x3DA63C06
+msgid "(UTC+4:30)喀布尔"
+msgstr "(UTC+4:30) Kabul"
+
+# msgid 0xA8BB2060
+msgid "(UTC+5)伊斯兰堡,卡拉奇"
+msgstr "(UTC+5) Islamabad, Karachi"
+
+# msgid 0x70C8BB1E
+msgid "(UTC+5)塔什干"
+msgstr "(UTC+5) Tashkent"
+
+# msgid 0x351D1949
+msgid "(UTC+5:30)斯里加亚渥登普拉"
+msgstr "(UTC+5:30) Sri Jayawardenepura"
+
+# msgid 0xF839838C
+msgid "(UTC+5:30)钦奈,加尔各答,孟买,新德里"
+msgstr "(UTC+5:30) Chennai, Kolkata, Mumbai, New Delhi"
+
+# msgid 0xB758930E
+msgid "(UTC+5:45)加德满都"
+msgstr "(UTC+5:45) Kathmandu"
+
+# msgid 0x2E3DAEBE
+msgid "(UTC+6)叶卡捷琳堡"
+msgstr "(UTC+6) Ekaterinburg"
+
+# msgid 0x09DBF84C
+msgid "(UTC+6)达卡"
+msgstr "(UTC+6) Dhaka"
+
+# msgid 0x334EB54D
+msgid "(UTC+6)阿斯塔纳"
+msgstr "(UTC+6) Astana"
+
+# msgid 0x0BD77355
+msgid "(UTC+6:30)仰光"
+msgstr "(UTC+6:30) Yangon (Rangoon)"
+
+# msgid 0xE3304CA8
+msgid "(UTC+7)新西伯利亚"
+msgstr "(UTC+7) Novosibirsk"
+
+# msgid 0xEAACA355
+msgid "(UTC+7)曼谷,河内,雅加达"
+msgstr "(UTC+7) Bangkok, Hanoi, Jakarta"
+
+# msgid 0x1DA65158
+msgid "(UTC+8)乌兰巴托"
+msgstr "(UTC+8) Ulaanbaatar"
+
+# msgid 0x5641FEDC
+msgid "(UTC+8)克拉斯诺亚尔斯克"
+msgstr "(UTC+8) Krasnoyarsk"
+
+# msgid 0x6AB4B55B
+msgid "(UTC+8)北京,重庆,香港特别行政区,乌鲁木齐"
+msgstr "(UTC+8) Beijing, Chongqing, Hong Kong, Urumqi"
+
+# msgid 0x8AA5301B
+msgid "(UTC+8)台北"
+msgstr "(UTC+8) Taipei"
+
+# msgid 0xA900F910
+msgid "(UTC+8)吉隆坡,新加坡"
+msgstr "(UTC+8) Kuala Lumpur, Singapore"
+
+# msgid 0x25579C3F
+msgid "(UTC+8)珀斯"
+msgstr "(UTC+8) Perth"
+
+# msgid 0x3923416D
+msgid "(UTC+8:30)朝鲜标准时间"
+msgstr "(UTC+8:30) Pyongyang"
+
+# msgid 0x2B70F9D0
+msgid "(UTC+9)伊尔库茨克"
+msgstr "(UTC+9) Irkutsk"
+
+# msgid 0xF96C7702
+msgid "(UTC+9)大阪,札幌,东京"
+msgstr "(UTC+9) Osaka, Sapporo, Tokyo"
+
+# msgid 0x7C42EBEF
+msgid "(UTC+9)首尔"
+msgstr "(UTC+9) Seoul"
+
+# msgid 0x3E31D334
+msgid "(UTC+9:30)达尔文"
+msgstr "(UTC+9:30) Darwin"
+
+# msgid 0xDED238FB
+msgid "(UTC+9:30)阿德莱德"
+msgstr "(UTC+9:30) Adelaide"
+
+# msgid 0xC09F08EF
+msgid "(UTC-1)亚速尔群岛"
+msgstr "(UTC-1) Azores"
+
+# msgid 0xD07A922D
+msgid "(UTC-1)佛得角群岛"
+msgstr "(UTC-1) Cabo Verde Is."
+
+# msgid 0xAD682067
+msgid "(UTC-10)夏威夷"
+msgstr "(UTC-10) Hawaii"
+
+# msgid 0x7749A66F
+msgid "(UTC-11)协调世界时"
+msgstr "(UTC-11) Coordinated Universal Time-11"
+
+# msgid 0x5C6A1CA1
+msgid "(UTC-11)萨摩亚群岛"
+msgstr "(UTC-11) Samoa"
+
+# msgid 0xB2AB1186
+msgid "(UTC-12)国际日期变更线西"
+msgstr "(UTC-12) International Date Line West"
+
+# msgid 0x30A6BD29
+msgid "(UTC-2)中大西洋"
+msgstr "(UTC-2) Mid-Atlantic"
+
+# msgid 0xD54612E3
+msgid "(UTC-2)协调世界时-02"
+msgstr "(UTC-2) Coordinated Universal Time-02"
+
+# msgid 0x49F6E2C9
+msgid "(UTC-3)卡宴,福塔雷萨"
+msgstr "(UTC-3) Cayenne, Fortaleza"
+
+# msgid 0x1528C1F8
+msgid "(UTC-3)巴西利亚"
+msgstr "(UTC-3) Brasilia"
+
+# msgid 0xC7A10D4A
+msgid "(UTC-3)布宜诺斯艾利斯"
+msgstr "(UTC-3) Buenos Aires"
+
+# msgid 0x4939FAD7
+msgid "(UTC-3)格陵兰"
+msgstr "(UTC-3) Greenland"
+
+# msgid 0xBED1044B
+msgid "(UTC-3)蒙得维的亚"
+msgstr "(UTC-3) Montevideo"
+
+# msgid 0x49481EF3
+msgid "(UTC-3:30)纽芬兰"
+msgstr "(UTC-3:30) Newfoundland"
+
+# msgid 0xF0332F61
+msgid "(UTC-4)乔治敦,拉巴斯,马瑙斯,圣湖安"
+msgstr "(UTC-4) Georgetown, La Paz, Manaus, San Juan"
+
+# msgid 0x458E5417
+msgid "(UTC-4)亚松森"
+msgstr "(UTC-4) Asuncion"
+
+# msgid 0x2928C25D
+msgid "(UTC-4)圣地亚哥"
+msgstr "(UTC-4) Santiago"
+
+# msgid 0xCE2F5AAC
+msgid "(UTC-4)大西洋时间(加拿大)"
+msgstr "(UTC-4) Atlantic Time (Canada)"
+
+# msgid 0xF321F315
+msgid "(UTC-4)库亚巴"
+msgstr "(UTC-4) Cuiaba"
+
+# msgid 0x1327CCCE
+msgid "(UTC-4:30)加拉加斯"
+msgstr "(UTC-4:30) Caracas"
+
+# msgid 0x59802770
+msgid "(UTC-5)东部时间(美国和加拿大)"
+msgstr "(UTC-5) Eastern Time (US & Canada)"
+
+# msgid 0xF662EA11
+msgid "(UTC-5)印第安纳州(东部)"
+msgstr "(UTC-5) Indiana (East)"
+
+# msgid 0x509FF153
+msgid "(UTC-5)波哥大,利马,基多"
+msgstr "(UTC-5) Bogota, Lima, Quito"
+
+# msgid 0x517187EA
+msgid "(UTC-6)中美洲"
+msgstr "(UTC-6) Central America"
+
+# msgid 0xB963358A
+msgid "(UTC-6)中部时间(美国和加拿大)"
+msgstr "(UTC-6) Central Time (US & Canada)"
+
+# msgid 0x78253D7C
+msgid "(UTC-6)瓜达拉哈拉,墨西哥城,蒙特雷"
+msgstr "(UTC-6) Guadalajara, Mexico City, Monterrey"
+
+# msgid 0x295C7AE5
+msgid "(UTC-6)萨斯克彻温"
+msgstr "(UTC-6) Saskatchewan"
+
+# msgid 0xEFF3A5AB
+msgid "(UTC-7)亚利桑那"
+msgstr "(UTC-7) Arizona"
+
+# msgid 0x3F5C0E1A
+msgid "(UTC-7)奇瓦瓦,拉巴斯,马萨特兰"
+msgstr "(UTC-7) Chihuahua, La Paz, Mazatlan"
+
+# msgid 0x7A8EDFCC
+msgid "(UTC-7)山地时间(美国和加拿大)"
+msgstr "(UTC-7) Mountain Time (US & Canada)"
+
+# msgid 0xE5705763
+msgid "(UTC-8)下加利福尼亚州"
+msgstr "(UTC-8) Baja California"
+
+# msgid 0x255CFC05
+msgid "(UTC-8)太平洋时间(美国和加拿大)"
+msgstr "(UTC-8) Pacific Time (US & Canada)"
+
+# msgid 0x4EF8DF66
+msgid "(UTC-9)阿拉斯加"
+msgstr "(UTC-9) Alaska"
+
+# msgid 0xC1A96044
+msgid "(UTC-9:30)马克萨斯群岛标准时间"
+msgstr "(UTC-9:30) Marquesas Islands"
+
+# msgid 0xD0FD7EFB
+msgid "1.恢复出厂设置操作会抹掉当前路由器的所有设置；"
+msgstr "1. Factory reset will erase all current router settings;"
+
+# msgid 0x3962C872
+msgid "160MHz频宽只适用于36至64信道，系统会给你切换频宽至自动(80M)"
+msgstr "160MHz bandwidth only applies to channels 36-64. Bandwidth will be switched to Auto (80M)."
+
+# msgid 0x884465A6
+msgid "160MHz频宽只适用于36至64信道，系统会自动给你进行信道切换"
+msgstr "160MHz bandwidth only applies to channels 36-64. The channel will be switched automatically."
+
+# msgid 0xF569F2EE
+msgid "2.4G 漫游"
+msgstr "2.4G Roaming"
+
+# msgid 0x35A2348C
+msgid "2.关闭Wi-Fi，将无法添加子Mesh节点；"
+msgstr "2. Turning off Wi-Fi will prevent adding Mesh sub-nodes;"
+
+# msgid 0xA73646E7
+msgid "2.如关闭Wi-Fi，将无法进行组网；"
+msgstr "2. Turning off Wi-Fi will disable Mesh networking;"
+
+# msgid 0x50744256
+msgid "2.当前子Mesh节点会失去连接。"
+msgstr "2. Current Mesh sub-nodes will lose connection."
+
+# msgid 0xB91602EE
+msgid "2分钟后自动关闭"
+msgstr "Auto-close in 2 minutes"
+
+# msgid 0x5E96E05D
+msgid "3. 用wifi.cmcc也可以访问路由器管理页面"
+msgstr "3. You can also access the router admin page via wifi.cmcc"
+
+# msgid 0xFA3B0E7D
+msgid "5G 漫游"
+msgstr "5G Roaming"
+
+# msgid 0x7E0EAFF1
+msgid "5G网络名称"
+msgstr "5G Network Name"
+
+# msgid 0xF110CE8B
+msgid "IPTV网络开关"
+msgstr "IPTV Network Switch"
+
+# msgid 0x1213D8AD
+msgid "IP地址由4个0~255 之间的数字组成，数字之间用点区隔"
+msgstr "IP address consists of four numbers between 0 and 255 separated by dots"
+
+# msgid 0xC8933D13
+msgid "Mesh自动组网"
+msgstr "Mesh Auto-Networking"
+
+# msgid 0xD581C50A
+msgid "VLAN接口"
+msgstr "VLAN Interface"
+
+# msgid 0xC2D4F9AE
+msgid "VPN 服务列表: "
+msgstr "VPN Service List: "
+
+# msgid 0x798773D3
+msgid "WPS连接"
+msgstr "WPS Connection"
+
+# msgid 0x7493616D
+msgid "Wi-Fi 5 兼容模式"
+msgstr "Wi-Fi 5 Compatibility Mode"
+
+# msgid 0xA00593F4
+msgid "Wi-Fi信息"
+msgstr "Wi-Fi Info"
+
+# msgid 0xD06FB5DD
+msgid "s后才能开启，请稍候..."
+msgstr "s before it can be turned on, please wait..."
+
+# msgid 0x07F3B691
+msgid "wan口速率选择"
+msgstr "WAN Port Speed"
+
+# msgid 0x39B46058
+msgid "《用户协议》"
+msgstr "User Agreement"
+
+# msgid 0xBCDFF1C1
+msgid "《隐私协议》"
+msgstr "Privacy Policy"
+
+# msgid 0x589D2BC1
+msgid "上传并安装固件"
+msgstr "Upload & Install Firmware"
+
+# msgid 0x06961464
+msgid "下载和家亲APP管理路由器"
+msgstr "Download Hejiaqin APP to manage router"
+
+# msgid 0x2643E239
+msgid "下载小米WiFi APP"
+msgstr "Download Mi WiFi APP"
+
+# msgid 0xB347494C
+msgid "下载小翼管家APP管理路由器"
+msgstr "Download Xiaoyi Butler APP to manage router"
+
+# msgid 0x1979A393
+msgid "不支持手机端网页管理路由器4"
+msgstr "Mobile web management is not supported"
+
+# msgid 0x1B64FE5F
+msgid "中国"
+msgstr "China"
+
+# msgid 0xF6B8E0AB
+msgid "使用小米WiFi APP管理您的路由器"
+msgstr "Use Mi WiFi APP to manage your router"
+
+# msgid 0xC9BF1FFA
+msgid "修改IPTV网络"
+msgstr "Modify IPTV Network"
+
+# msgid 0x02C97599
+msgid "修改局域网IP地址网段"
+msgstr "Modify LAN IP Subnet"
+
+# msgid 0x8307ABAE
+msgid "关闭IPv6设置失败"
+msgstr "Failed to disable IPv6 settings"
+
+# msgid 0x5301905B
+msgid "关闭Mesh自动组网开关后，将无法进行Mesh组网，请确认"
+msgstr "Disabling Mesh auto-networking will prevent Mesh pairing. Please confirm."
+
+# msgid 0x8AD909C8
+msgid "关闭此功能，可能会造成接入终端短暂断开连接，一般可自动重连，或重启终端设备。"
+msgstr "Disabling this feature may cause connected devices to briefly disconnect. They will usually reconnect automatically, or you can restart the device."
+
+# msgid 0xA802F351
+msgid "只差一步,通过小米WiFi APP绑定路由器"
+msgstr "One step left: bind the router via Mi WiFi APP"
+
+# msgid 0x91F9E711
+msgid "启用此功能，您在上网的同时，还可以通过IPTV电视畅享多媒体服务。"
+msgstr "With this enabled, you can enjoy IPTV multimedia services while browsing the Internet."
+
+# msgid 0x50A851DD
+msgid "和"
+msgstr "and"
+
+# msgid 0xE23264B4
+msgid "多终端接入优先"
+msgstr "Multi-Device Access Priority"
+
+# msgid 0x93B0D163
+msgid "天 "
+msgstr "days "
+
+# msgid 0x2D693A34
+msgid "如因故无法进行系统OTA升级，或者您需要将路由器软件降级到前一版本时，您可以使用手工方式上传并安装固件。"
+msgstr "If OTA upgrade fails or you need to downgrade the firmware, you can manually upload and install a firmware file here."
+
+# msgid 0xA02C1BAC
+msgid "如需设置路由器为独立使用，可关闭此开关，此时无法进行Mesh组网。"
+msgstr "To use the router standalone, turn off this switch (Mesh networking will be disabled)."
+
+# msgid 0xD94E175B
+msgid "子Mesh状态"
+msgstr "Mesh Sub-node Status"
+
+# msgid 0x24459E6F
+msgid "子Mesh设置"
+msgstr "Mesh Sub-node Settings"
+
+# msgid 0xCCC00709
+msgid "定时重启"
+msgstr "Scheduled Reboot"
+
+# msgid 0x24D6008E
+msgid "定时重启时间列表："
+msgstr "Scheduled Reboot List:"
+
+# msgid 0xB1AB3928
+msgid "密码应同时包含数字、英文字母和特殊字符(~!@#$等)"
+msgstr "Password must contain digits, letters, and special characters (~!@#$ etc.)"
+
+# msgid 0xCB7AF65D
+msgid "已断开  "
+msgstr "Disconnected  "
+
+# msgid 0xF9C48438
+msgid "开启IPv6后，MTU取值范围为[1280-1492]，如需打开IPv6，请在上网设置中修改MTU值"
+msgstr "When IPv6 is enabled, MTU must be between 1280 and 1492. Please adjust MTU in Internet settings."
+
+# msgid 0xD30E45E3
+msgid "强加密(WPA个人版)"
+msgstr "Strong Encryption (WPA Personal)"
+
+# msgid 0x253750AC
+msgid "当使用有线连接时，多台同型号路由器可自动组成Mesh网络，Wi-Fi名称、密码等和主路由器保持一致。"
+msgstr "When connected via Ethernet cable, multiple routers of the same model can automatically form a Mesh network, syncing Wi-Fi name and password with the main router."
+
+# msgid 0xBD9BA81E
+msgid "我已安装，现在打开"
+msgstr "I have installed it, open now"
+
+# msgid 0x28C5BB8D
+msgid "打开访客Wi-Fi会同时打开Wi-Fi"
+msgstr "Enabling Guest Wi-Fi will also turn on Wi-Fi"
+
+# msgid 0x429D2D9D
+msgid "拒绝阈值"
+msgstr "Reject Threshold"
+
+# msgid 0x08245841
+msgid "拨号状态："
+msgstr "Dial-up Status:"
+
+# msgid 0x6C318FF7
+msgid "推荐使用自动(80M)频宽，以获得更好的覆盖及抗干扰性能"
+msgstr "Auto (80M) bandwidth is recommended for better coverage and anti-interference."
+
+# msgid 0x56FE2741
+msgid "推荐连接到新的无线服务后继续"
+msgstr "Recommended to connect to the new Wi-Fi network before continuing"
+
+# msgid 0x79677ED5
+msgid "提示：以上设置可以在APP的“路由设置”中调整"
+msgstr "Tip: These settings can also be adjusted in the APP's Router Settings"
+
+# msgid 0xB4D95066
+msgid "新建的有线中继无线网络名称为 "
+msgstr "New wired repeater Wi-Fi name is "
+
+# msgid 0xDB5BCE24
+msgid "日志管理"
+msgstr "Log Management"
+
+# msgid 0x20ED824F
+msgid "日志获取失败"
+msgstr "Failed to retrieve logs"
+
+# msgid 0x4249B4CB
+msgid "未检测到任何设备"
+msgstr "No devices detected"
+
+# msgid 0x764ED570
+msgid "本地管理小米路由器"
+msgstr "Manage Xiaomi Router Locally"
+
+# msgid 0x067A2DB4
+msgid "查看"
+msgstr "View"
+
+# msgid 0x1A2AAE41
+msgid "查看日志"
+msgstr "View Logs"
+
+# msgid 0xA60DD621
+msgid "检测到与上级路由器存在IP冲突，请"
+msgstr "IP conflict detected with upstream router, please "
+
+# msgid 0x1C59677E
+msgid "检测到当前设备已组成Mesh网络，无法关闭Mesh自动组网。如需坚持关闭此开关，请重置路由器"
+msgstr "Mesh network is currently active; Mesh auto-networking cannot be turned off. To disable it, please reset the router."
+
+# msgid 0xB3399054
+msgid "检测到当前设备正在Mesh组网过程中，无法关闭Mesh自动组网。请稍等"
+msgstr "Mesh pairing is currently in progress; Mesh auto-networking cannot be turned off. Please wait."
+
+# msgid 0x25E7A2C1
+msgid "检测到当前选择了LAN{$wanPortId}口作为上联口，无法配置该端口为IPTV口。"
+msgstr "LAN{$wanPortId} is currently selected as the uplink port and cannot be configured as the IPTV port."
+
+# msgid 0x6434C649
+msgid "注意：升级过程中请勿断开路由器电源，否则将导致路由器损坏而无法使用；升级完成后，路由器将会自动重新启动。"
+msgstr "Note: Do not power off the router during the upgrade, or it may be permanently damaged. The router will reboot automatically when complete."
+
+# msgid 0xC763429B
+msgid "点击下面的“WPS连接”按钮，然后在路由器附近需要联网的设备上按下WPS按键，该设备会自动在2分钟内自动与路由器连接。连接成功后，设备即可通过路由器联网。"
+msgstr "Click the \"WPS Connection\" button below, then press the WPS button on the nearby device. It will connect automatically within 2 minutes."
+
+# msgid 0xD1CC7795
+msgid "现在安装"
+msgstr "Install Now"
+
+# msgid 0xBB756E5C
+msgid "等待设备接入"
+msgstr "Waiting for device to connect"
+
+# msgid 0x0571C0C8
+msgid "系统管理"
+msgstr "System Management"
+
+# msgid 0xB2797E9C
+msgid "继续"
+msgstr "Continue"
+
+# msgid 0x408DBD1D
+msgid "网络问题，请稍后重试"
+msgstr "Network error, please try again later"
+
+# msgid 0xE6D6C869
+msgid "联网状态"
+msgstr "Internet Status"
+
+# msgid 0xD5834683
+msgid "自动(80M)"
+msgstr "Auto (80M)"
+
+# msgid 0xE8CFBE04
+msgid "设置中，请稍等..."
+msgstr "Applying settings, please wait..."
+
+# msgid 0xE83795B7
+msgid "设置失败"
+msgstr "Settings failed"
+
+# msgid 0xD1935DBC
+msgid "设置成功正在重启，遵照国家法律法规，路由器正在做退避雷达信号探测，Wi-Fi信号要"
+msgstr "Settings applied and rebooting. Due to radar DFS regulations, Wi-Fi signal will take "
+
+# msgid 0x6B85B593
+msgid "设置成功，快速生效中..."
+msgstr "Settings applied, taking effect..."
+
+# msgid 0xBC6E5DC0
+msgid "该操作将重启IPTV网络，并导致所选LAN口及正在使用IPTV的设备的服务暂时断开，是否确认修改？"
+msgstr "This will restart the IPTV network and temporarily disconnect the selected LAN port and IPTV devices. Confirm?"
+
+# msgid 0xEEFDCB74
+msgid "请输入一个2位负整数。"
+msgstr "Please enter a 2-digit negative integer."
+
+# msgid 0x95AB7214
+msgid "超出最大添加数量"
+msgstr "Maximum limit reached"
+
+# msgid 0x69BF0CD8
+msgid "路由器固件手动升级"
+msgstr "Manual Firmware Upgrade"
+
+# msgid 0xFB758FCF
+msgid "踢除阈值"
+msgstr "Kick Threshold"
+
+# msgid 0xD4538387
+msgid "连接成功"
+msgstr "Connected successfully"
+
+# msgid 0x3F812447
+msgid "重复"
+msgstr "Repeat"
+
+# msgid 0x20235C4A
+msgid "需在-100~-70范围内取值"
+msgstr "Value must be between -100 and -70"
+
+# msgid 0x51209D61
+msgid "需在-85~-55范围内取值"
+msgstr "Value must be between -85 and -55"
+
+# msgid 0xE4331BBE
+msgid "需在-90~-60范围内取值"
+msgstr "Value must be between -90 and -60"
+
+# msgid 0x8AF2082F
+msgid "需在-95~-65范围内取值"
+msgstr "Value must be between -95 and -65"
+
+# msgid 0xFAB621A0
+msgid "黑白名单名称不支持特殊字符$ & | ；‘ ·"
+msgstr "Blacklist/whitelist name cannot contain special characters $ & | ; ' ·"
+
+# msgid 0x0CCBE9BA
+msgid "，已断开  "
+msgstr ", disconnected  "
+
+# msgid 0xEAC1E9CA
+msgid "漫游"
+msgstr "Roaming"
+
+# msgid 0x399EAC9A
+msgid "*拒绝阈值：路由器检测到移动设备信号强度小于此值时，拒绝设备接入路由器;"
+msgstr "*Reject Threshold: Rejects new client connections when their signal strength is below this value;"
+
+# msgid 0x4894AFF3
+msgid "踢除阈值：路由器检测到移动设备信号强度小于此值时，将强制已上线的设备下线;"
+msgstr "Kick Threshold: Disconnects already-connected clients when their signal strength drops below this value;"
+
+# msgid 0xDB58DBF9
+msgid "设置”拒绝阈值”和”踢除阈值”，可引导弱信号设备漫游，”拒绝阈值”通常比”踢除阈值”高3-5dBm，适用于以下三种场景："
+msgstr "Configuring Reject and Kick thresholds guides weak-signal devices to roam. Reject Threshold is usually 3-5 dBm higher than Kick Threshold. Useful in 3 scenarios:"
+
+# msgid 0x8D8F3DEB
+msgid "1.家中有多台路由器时，将弱信号接入设备引导到信号较好的路由器，达到良好上线体验;"
+msgstr "1. With multiple routers, guides weak-signal devices to a router with a stronger signal;"
+
+# msgid 0xA17003CD
+msgid " 2.家中有单台路由器时，接入设备在某些位置因为Wi-Fi信号太弱而上网体验差，引导设备切换到3G/4G以保证上网体验;"
+msgstr "2. With a single router, guides devices in dead zones to switch to 4G/5G mobile data;"
+
+# msgid 0x3934E982
+msgid "3.路由器上接入用户较多时，踢除弱信号接入设备，减轻路由器压力，让信号好的设备有更好上网体验;"
+msgstr "3. With many connected users, disconnects weak-signal devices to reduce router load;"
+
+# msgid 0x83BF81E8
+msgid "警告：开启此功能后，可能会导致某些设备无法接入路由器，影响用户的正常上网体验，建议非专业人士请勿开启。"
+msgstr "Warning: Enabling this may prevent some devices from connecting. Recommended for advanced users only."
+
+# msgid 0xC13A55A5
+msgid "dBm(取值范围-95~-65)"
+msgstr "dBm (range -95 to -65)"
+
+# msgid 0xE1AB6149
+msgid "dBm(取值范围-100~-70)"
+msgstr "dBm (range -100 to -70)"
+
+# msgid 0xA91CE83F
+msgid "dBm(取值范围-85~-55)"
+msgstr "dBm (range -85 to -55)"
+
+# msgid 0x38B85FF9
+msgid "dBm(取值范围-90~-60)"
+msgstr "dBm (range -90 to -60)"
+
+# msgid 0xA8008C1A
+msgid "Ipv6透传"
+msgstr "IPv6 Passthrough"
+
+# msgid 0x67D72CC7
+msgid "成功开启多终端接入优先"
+msgstr "Multi-Device Access Priority enabled"
+
+# msgid 0x8AB17CFA
+msgid "开启多终端接入优先失败"
+msgstr "Failed to enable Multi-Device Access Priority"
+
+# msgid 0x535A804B
+msgid "成功关闭多终端接入优先"
+msgstr "Multi-Device Access Priority disabled"
+
+# msgid 0x02A10DA7
+msgid "关闭多终端接入优先失败"
+msgstr "Failed to disable Multi-Device Access Priority"
+
+# msgid 0x65BE4193
+msgid "添加失败，Mesh路由不能添加到黑名单"
+msgstr "Failed to add: Mesh routers cannot be added to the blacklist"
+
+# msgid 0x98021350
+msgid "升级固件"
+msgstr "Upgrade Firmware"
+
+# msgid 0x6B618900
+msgid "路由器固件升级中，请耐心等待..."
+msgstr "Upgrading router firmware, please wait..."
+
+# msgid 0x7A20986D
+msgid "文件上传中..."
+msgstr "Uploading file..."
+
+# msgid 0xE8E3897A
+msgid "正在安装固件， "
+msgstr "Installing firmware, "
+
+# msgid 0xF6D515D2
+msgid "请不要切断路由器电源"
+msgstr "please do not power off the router"
+
+# msgid 0xDF7A6B72
+msgid "升级失败，请重试"
+msgstr "Upgrade failed, please try again"
+
+# msgid 0x2E3DA1E9
+msgid "执行一次"
+msgstr "Once"
+
+# msgid 0x3F0B3356
+msgid "每天"
+msgstr "Daily"
+
+# msgid 0x3636E54B
+msgid "周一至周五"
+msgstr "Mon to Fri"
+
+# msgid 0x6700529A
+msgid "星期一"
+msgstr "Monday"
+
+# msgid 0x01C9F4B8
+msgid "星期二"
+msgstr "Tuesday"
+
+# msgid 0xA39A5F35
+msgid "星期三"
+msgstr "Wednesday"
+
+# msgid 0xF34B65EE
+msgid "星期四"
+msgstr "Thursday"
+
+# msgid 0x1A56170E
+msgid "星期五"
+msgstr "Friday"
+
+# msgid 0xBA4C1397
+msgid "星期六"
+msgstr "Saturday"
+
+# msgid 0x000D8DDB
+msgid "星期日"
+msgstr "Sunday"
+
+# msgid 0x40BC26AF
+msgid "正在加载中..."
+msgstr "Loading..."
+
+# msgid 0x46AEA4B3
+msgid "快捷设置"
+msgstr "Quick Settings"
+
+# msgid 0x06B84AAF
+msgid "同时修改"
+msgstr "Modify Both"
 

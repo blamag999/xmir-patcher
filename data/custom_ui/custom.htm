@@ -1,0 +1,554 @@
+<%
+--[[
+    Info    Custom Control Panel for Xiaomi CR8806
+]]--
+local ver = require("xiaoqiang.XQVersion").webVersion
+%>
+<%include("web/inc/head")%>
+<title>Custom Panel - Xiaomi Router</title>
+<meta name="viewport" content="width=1200">
+<link href="<%=resource%>/web/css/bc.css?v=<%=ver%>" rel="stylesheet">
+<style>
+.cp-wrap { max-width: 1120px; margin: 24px auto 40px; padding: 0 16px; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; color: #2b3445; }
+.cp-toast { position: fixed; top: 20px; right: 20px; z-index: 9999; padding: 12px 18px; border-radius: 6px; color: #fff; font-size: 14px; box-shadow: 0 6px 20px rgba(0,0,0,0.18); display: none; }
+.cp-toast.ok { background: #16a34a; }
+.cp-toast.err { background: #dc2626; }
+.cp-card { background: #fff; border-radius: 8px; box-shadow: 0 2px 10px rgba(0,0,0,0.06); margin-bottom: 20px; overflow: hidden; border: 1px solid #e5e9f2; }
+.cp-card-hd { display: flex; justify-content: space-between; align-items: center; padding: 14px 20px; background: #f8fafc; border-bottom: 1px solid #e5e9f2; }
+.cp-card-hd h3 { margin: 0; font-size: 16px; font-weight: 600; color: #1e293b; }
+.cp-card-bd { padding: 18px 20px; }
+.cp-grid-4 { display: grid; grid-template-columns: repeat(4, 1fr); gap: 14px; }
+.cp-grid-3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; }
+.cp-grid-2 { display: grid; grid-template-columns: repeat(2, 1fr); gap: 16px; }
+.cp-stat { background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 6px; padding: 14px; }
+.cp-stat-label { font-size: 12px; color: #64748b; text-transform: uppercase; letter-spacing: 0.4px; margin-bottom: 6px; }
+.cp-stat-val { font-size: 22px; font-weight: 700; color: #0f172a; }
+.cp-stat-sub { font-size: 12px; color: #64748b; margin-top: 4px; }
+.cp-bar { height: 8px; background: #e2e8f0; border-radius: 4px; overflow: hidden; margin-top: 8px; }
+.cp-bar-fill { height: 100%; background: #2563eb; transition: width 0.3s ease; }
+.cp-bar-fill.warn { background: #f59e0b; }
+.cp-bar-fill.danger { background: #dc2626; }
+.cp-badge { display: inline-block; padding: 3px 9px; border-radius: 12px; font-size: 12px; font-weight: 600; }
+.cp-badge-ok { background: #dcfce7; color: #15803d; }
+.cp-badge-off { background: #f1f5f9; color: #64748b; }
+.cp-badge-warn { background: #fef3c7; color: #b45309; }
+.cp-btn { display: inline-block; padding: 7px 14px; border-radius: 5px; border: 1px solid #cbd5e1; background: #fff; color: #1e293b; font-size: 13px; font-weight: 500; cursor: pointer; transition: all 0.15s; }
+.cp-btn:hover { background: #f1f5f9; }
+.cp-btn-primary { background: #2563eb; border-color: #2563eb; color: #fff; }
+.cp-btn-primary:hover { background: #1d4ed8; }
+.cp-btn-danger { background: #ef4444; border-color: #ef4444; color: #fff; }
+.cp-btn-danger:hover { background: #dc2626; }
+.cp-btn-sm { padding: 4px 10px; font-size: 12px; }
+.cp-btn.active { background: #2563eb; border-color: #2563eb; color: #fff; }
+.cp-table { width: 100%; border-collapse: collapse; font-size: 13px; }
+.cp-table th, .cp-table td { padding: 10px 12px; text-align: left; border-bottom: 1px solid #e2e8f0; }
+.cp-table th { background: #f8fafc; font-weight: 600; color: #475569; }
+.cp-table tr:last-child td { border-bottom: none; }
+.cp-switch { position: relative; display: inline-block; width: 42px; height: 22px; vertical-align: middle; }
+.cp-switch input { opacity: 0; width: 0; height: 0; }
+.cp-slider { position: absolute; cursor: pointer; top: 0; left: 0; right: 0; bottom: 0; background: #cbd5e1; transition: .2s; border-radius: 22px; }
+.cp-slider:before { position: absolute; content: ""; height: 16px; width: 16px; left: 3px; bottom: 3px; background: #fff; transition: .2s; border-radius: 50%; }
+.cp-switch input:checked + .cp-slider { background: #2563eb; }
+.cp-switch input:checked + .cp-slider:before { transform: translateX(20px); }
+.cp-banner { background: #ecfdf5; border: 1px solid #a7f3d0; color: #065f46; padding: 10px 14px; border-radius: 6px; font-size: 13px; margin-bottom: 14px; display: flex; justify-content: space-between; align-items: center; }
+.cp-sec-title { font-size: 13px; font-weight: 700; color: #475569; margin: 14px 0 8px; text-transform: uppercase; letter-spacing: 0.4px; }
+.cp-input { padding: 6px 10px; border: 1px solid #cbd5e1; border-radius: 5px; font-size: 13px; width: 200px; }
+.cp-btn-group { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+</style>
+</head>
+<body>
+<div id="doc">
+    <%include("web/inc/header")%>
+    <div id="bd">
+        <div class="cp-wrap">
+            <div id="cp-toast" class="cp-toast"></div>
+
+            <!-- 1. SYSTEM & HARDWARE OVERVIEW -->
+            <div class="cp-card">
+                <div class="cp-card-hd">
+                    <h3>System &amp; Hardware Overview</h3>
+                    <div class="cp-btn-group">
+                        <span id="cp-nss-badge" class="cp-badge cp-badge-off">NSS Offload: --</span>
+                        <button class="cp-btn cp-btn-sm" id="btn-drop-cache">Drop RAM Cache</button>
+                        <button class="cp-btn cp-btn-sm" id="btn-refresh">Refresh</button>
+                    </div>
+                </div>
+                <div class="cp-card-bd">
+                    <div class="cp-grid-4">
+                        <div class="cp-stat">
+                            <div class="cp-stat-label">CPU Load</div>
+                            <div class="cp-stat-val"><span id="sys-cpu">--</span>%</div>
+                            <div class="cp-bar"><div id="bar-cpu" class="cp-bar-fill" style="width:0%"></div></div>
+                            <div class="cp-stat-sub">Load Avg: <span id="sys-load">--</span></div>
+                        </div>
+                        <div class="cp-stat">
+                            <div class="cp-stat-label">Memory (RAM)</div>
+                            <div class="cp-stat-val"><span id="sys-ram-pct">--</span>%</div>
+                            <div class="cp-bar"><div id="bar-ram" class="cp-bar-fill" style="width:0%"></div></div>
+                            <div class="cp-stat-sub"><span id="sys-ram-detail">--</span></div>
+                        </div>
+                        <div class="cp-stat">
+                            <div class="cp-stat-label">SoC Temperature</div>
+                            <div class="cp-stat-val"><span id="sys-temp">--</span> &deg;C</div>
+                            <div class="cp-stat-sub">Qualcomm IPQ5000</div>
+                        </div>
+                        <div class="cp-stat">
+                            <div class="cp-stat-label">System Uptime</div>
+                            <div class="cp-stat-val" id="sys-uptime" style="font-size:18px;padding-top:4px;">--</div>
+                            <div class="cp-stat-sub">Flash-safe RAM Overlay</div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- 2. WAN TRAFFIC MONITOR -->
+            <div class="cp-card">
+                <div class="cp-card-hd">
+                    <h3>WAN Traffic Monitor (<span id="tr-iface">--</span>)</h3>
+                    <div class="cp-btn-group">
+                        <button class="cp-btn cp-btn-sm" id="btn-tr-save">Save to Flash</button>
+                        <button class="cp-btn cp-btn-sm cp-btn-danger" id="btn-tr-reset">Reset Counters</button>
+                    </div>
+                </div>
+                <div class="cp-card-bd">
+                    <div class="cp-grid-3" style="margin-bottom:16px;">
+                        <div class="cp-stat">
+                            <div class="cp-stat-label">Live WAN Speed</div>
+                            <div class="cp-stat-val" style="font-size:17px;">&darr; <span id="tr-spd-down">--</span></div>
+                            <div class="cp-stat-sub">&uarr; <span id="tr-spd-up">--</span></div>
+                        </div>
+                        <div class="cp-stat">
+                            <div class="cp-stat-label">Today (<span id="tr-today-date">--</span>)</div>
+                            <div class="cp-stat-val" id="tr-today-total">--</div>
+                            <div class="cp-stat-sub">&darr; <span id="tr-today-rx">--</span> &nbsp;|&nbsp; &uarr; <span id="tr-today-tx">--</span></div>
+                        </div>
+                        <div class="cp-stat">
+                            <div class="cp-stat-label">This Month (<span id="tr-month-name">--</span>)</div>
+                            <div class="cp-stat-val" id="tr-month-total">--</div>
+                            <div class="cp-stat-sub">&darr; <span id="tr-month-rx">--</span> &nbsp;|&nbsp; &uarr; <span id="tr-month-tx">--</span></div>
+                        </div>
+                    </div>
+                    <table class="cp-table">
+                        <thead>
+                            <tr><th>Month</th><th>Download</th><th>Upload</th><th>Total</th></tr>
+                        </thead>
+                        <tbody id="tr-history-body">
+                            <tr><td colspan="4" style="color:#94a3b8;">Loading traffic history...</td></tr>
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+
+            <!-- 3. PRIVACY & BLOATWARE MANAGER -->
+            <div class="cp-card">
+                <div class="cp-card-hd">
+                    <h3>Privacy, Security &amp; Service Manager</h3>
+                    <button class="cp-btn cp-btn-primary" id="btn-apply-rec">Apply Recommended Optimization (1-Click)</button>
+                </div>
+                <div class="cp-card-bd">
+                    <div class="cp-banner">
+                        <span><strong>Xiaomi Home Remote Access:</strong> Protected (<code>messagingagent</code> &amp; <code>api/broker.miwifi.com</code> stay enabled).</span>
+                        <span id="svc-mihome-badge" class="cp-badge cp-badge-ok">Active</span>
+                    </div>
+
+                    <div class="cp-sec-title">Group A &mdash; Telemetry &amp; China ISP Bloatware (Recommended: OFF)</div>
+                    <table class="cp-table" style="margin-bottom:16px;">
+                        <thead>
+                            <tr><th style="width:240px;">Service</th><th>Description</th><th style="width:110px;">Status</th><th style="width:80px;">Toggle</th></tr>
+                        </thead>
+                        <tbody id="svc-group-a"></tbody>
+                    </table>
+
+                    <div class="cp-sec-title">Group B &mdash; Optional Services (Toggle as Needed)</div>
+                    <table class="cp-table">
+                        <thead>
+                            <tr><th style="width:240px;">Service</th><th>Description</th><th style="width:110px;">Status</th><th style="width:80px;">Toggle</th></tr>
+                        </thead>
+                        <tbody id="svc-group-b"></tbody>
+                    </table>
+                </div>
+            </div>
+
+            <!-- 4. NETWORK & EXTRA TOOLS -->
+            <div class="cp-card">
+                <div class="cp-card-hd">
+                    <h3>Network &amp; Extra Tools</h3>
+                </div>
+                <div class="cp-card-bd">
+                    <div class="cp-grid-2">
+                        <!-- Quick DNS -->
+                        <div class="cp-stat">
+                            <div class="cp-stat-label">Quick DNS Switcher</div>
+                            <div class="cp-btn-group" style="margin-top:8px;" id="dns-buttons">
+                                <button class="cp-btn cp-btn-sm" data-dns="isp">ISP Default</button>
+                                <button class="cp-btn cp-btn-sm" data-dns="cloudflare">Cloudflare (1.1.1.1)</button>
+                                <button class="cp-btn cp-btn-sm" data-dns="google">Google (8.8.8.8)</button>
+                                <button class="cp-btn cp-btn-sm" data-dns="quad9">Quad9 (9.9.9.9)</button>
+                            </div>
+                            <div class="cp-stat-sub" style="margin-top:8px;">Applies via <code>/etc/dnsmasq.d/xmir_dns.conf</code>.</div>
+                        </div>
+
+                        <!-- Adblock DNS Lite -->
+                        <div class="cp-stat">
+                            <div class="cp-stat-label">Adblock DNS Lite (RAM-Safe &le; 15k domains)</div>
+                            <div class="cp-btn-group" style="margin-top:8px;">
+                                <label class="cp-switch">
+                                    <input type="checkbox" id="chk-adblock">
+                                    <span class="cp-slider"></span>
+                                </label>
+                                <span id="adb-status" class="cp-badge cp-badge-off">Disabled</span>
+                                <button class="cp-btn cp-btn-sm" id="btn-adb-update">Update List</button>
+                            </div>
+                            <div class="cp-stat-sub" style="margin-top:8px;">Checks free RAM (&gt;45MB) and tests <code>dnsmasq</code> before reload.</div>
+                        </div>
+
+                        <!-- Wi-Fi Region -->
+                        <div class="cp-stat">
+                            <div class="cp-stat-label">Wi-Fi Region / TX Power Boost</div>
+                            <div class="cp-btn-group" style="margin-top:8px;" id="wifi-cc-buttons">
+                                <button class="cp-btn cp-btn-sm" data-cc="CN">CN (Default)</button>
+                                <button class="cp-btn cp-btn-sm" data-cc="US">US (High Power)</button>
+                                <button class="cp-btn cp-btn-sm" data-cc="AU">AU (Australia)</button>
+                            </div>
+                            <div class="cp-stat-sub" style="margin-top:8px;">Changing region briefly reloads Wi-Fi (~5s).</div>
+                        </div>
+
+                        <!-- Hidden XQFeatures -->
+                        <div class="cp-stat">
+                            <div class="cp-stat-label">Hidden Firmware Features (XQFeatures Overlay)</div>
+                            <div style="margin-top:8px; display:grid; grid-template-columns:1fr 1fr; gap:8px; font-size:13px;">
+                                <label><input type="checkbox" class="chk-feat" data-key="https"> HTTPS Web UI</label>
+                                <label><input type="checkbox" class="chk-feat" data-key="downloadlogs"> Download Logs</label>
+                                <label><input type="checkbox" class="chk-feat" data-key="twt"> Wi-Fi 6 TWT</label>
+                                <label><input type="checkbox" class="chk-feat" data-key="wifi_mu_mimo"> MU-MIMO Switch</label>
+                            </div>
+                            <div class="cp-stat-sub" style="margin-top:8px;">Safe RAM overlay on top of original CR8806 bytecode.</div>
+                        </div>
+                    </div>
+
+                    <!-- Wake-on-LAN -->
+                    <div class="cp-sec-title" style="margin-top:20px;">Wake-on-LAN (Native Lua nixio)</div>
+                    <div class="cp-btn-group" style="margin-bottom:10px;">
+                        <input type="text" id="wol-mac-input" class="cp-input" placeholder="AA:BB:CC:DD:EE:FF">
+                        <button class="cp-btn cp-btn-primary cp-btn-sm" id="btn-wol-manual">Send Magic Packet</button>
+                    </div>
+                    <table class="cp-table">
+                        <thead>
+                            <tr><th>Device Name</th><th>IP Address</th><th>MAC Address</th><th style="width:100px;">Action</th></tr>
+                        </thead>
+                        <tbody id="wol-clients-body">
+                            <tr><td colspan="4" style="color:#94a3b8;">Loading LAN devices...</td></tr>
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+    </div>
+    <%include("web/inc/footer")%>
+</div>
+
+<%include("web/inc/g.js")%>
+<script>
+(function() {
+    var API_URL = '<%=luci.dispatcher.build_url("web", "custom", "api")%>';
+    var prevRaw = null;
+    var pollTimer = null;
+
+    var GROUP_A = [
+        { key: 'telemetry',    title: 'Xiaomi Telemetry & Log', desc: 'Blocks milog, log.miwifi.com, s.miwifi.com, and cloud URL check (keeps Xiaomi Home).' },
+        { key: 'isp_bloat',    title: 'China ISP Agents',       desc: 'CuInformLoad (China Mobile DPI), wolink (Unicom), elink (Telecom).' },
+        { key: 'ota',          title: 'Auto OTA Updates',       desc: 'otapred + cron_fixup + 3AM otapredownload cron (prevents losing SSH & English).' },
+        { key: 'plugincenter', title: 'Plugin Center chroot',   desc: 'plugincenter & plugin_start_script.sh (stops copying binaries to flash on boot).' },
+        { key: 'mobile_accel', title: 'Mobile Game Accel',      desc: 'Paid CN game accelerator checking every 3 minutes via cron.' },
+        { key: 'telnet',       title: 'Telnet Daemon',          desc: 'Unencrypted telnet server (disable when using SSH).' },
+        { key: 'pppoe_server', title: 'PPPoE Relay Server',     desc: 'Internal PPPoE server used only during initial migration from old router.' }
+    ];
+
+    var GROUP_B = [
+        { key: 'smartcontroller', title: 'Smart Scene Cron',  desc: 'Runs startscene_crontab.lua every minute for Xiaomi Home local automation.' },
+        { key: 'miot_wifi',       title: 'Hidden MIoT Wi-Fi', desc: 'Hidden wl13 (192.168.32.1) SSID for quick Xiaomi IoT pairing.' },
+        { key: 'upnp',            title: 'UPnP (miniupnpd)',  desc: 'Automatic port forwarding for LAN apps/games (turn OFF for stricter security).' },
+        { key: 'igmpproxy',       title: 'IGMP Proxy (IPTV)', desc: 'Multicast proxy for ISP IPTV (turn OFF if not using IPTV).' },
+        { key: 'front_led',       title: 'Front Status LED',  desc: 'Turn OFF the router status light at night.' },
+        { key: 'ssh',             title: 'SSH Server (Dropbear)', desc: 'Keep ON for terminal/xmir-patcher access; turn OFF when not needed.' }
+    ];
+
+    function toast(msg, isErr) {
+        var el = document.getElementById('cp-toast');
+        el.textContent = msg;
+        el.className = 'cp-toast ' + (isErr ? 'err' : 'ok');
+        el.style.display = 'block';
+        clearTimeout(el._t);
+        el._t = setTimeout(function() { el.style.display = 'none'; }, 3200);
+    }
+
+    function fmtBytes(b) {
+        b = Number(b) || 0;
+        if (b >= 1099511627776) return (b / 1099511627776).toFixed(2) + ' TB';
+        if (b >= 1073741824)    return (b / 1073741824).toFixed(2) + ' GB';
+        if (b >= 1048576)       return (b / 1048576).toFixed(1) + ' MB';
+        if (b >= 1024)          return (b / 1024).toFixed(1) + ' KB';
+        return b + ' B';
+    }
+
+    function fmtSpeed(bps) {
+        bps = Number(bps) || 0;
+        if (bps >= 1048576) return (bps / 1048576).toFixed(2) + ' MB/s';
+        if (bps >= 1024)    return (bps / 1024).toFixed(1) + ' KB/s';
+        return Math.round(bps) + ' B/s';
+    }
+
+    function fmtUptime(s) {
+        s = Number(s) || 0;
+        var d = Math.floor(s / 86400);
+        var h = Math.floor((s % 86400) / 3600);
+        var m = Math.floor((s % 3600) / 60);
+        return (d > 0 ? d + 'd ' : '') + h + 'h ' + m + 'm';
+    }
+
+    function apiCall(params, cb) {
+        $.ajax({
+            url: API_URL,
+            type: 'POST',
+            data: params,
+            dataType: 'json',
+            timeout: 25000,
+            success: function(res) { cb(null, res); },
+            error: function() { cb('Request failed'); }
+        });
+    }
+
+    function renderServiceRows(tbodyId, list, states) {
+        var html = '';
+        for (var i = 0; i < list.length; i++) {
+            var it = list[i];
+            var on = states[it.key] == 1;
+            html += '<tr>' +
+                '<td><strong>' + it.title + '</strong></td>' +
+                '<td style="color:#475569;">' + it.desc + '</td>' +
+                '<td><span class="cp-badge ' + (on ? 'cp-badge-ok' : 'cp-badge-off') + '">' + (on ? 'ON' : 'OFF') + '</span></td>' +
+                '<td><label class="cp-switch"><input type="checkbox" class="chk-svc" data-svc="' + it.key + '"' + (on ? ' checked' : '') + '><span class="cp-slider"></span></label></td>' +
+                '</tr>';
+        }
+        document.getElementById(tbodyId).innerHTML = html;
+    }
+
+    function refreshStatus(silent) {
+        apiCall({ action: 'status' }, function(err, data) {
+            if (err || !data || !data.ok) {
+                if (!silent) toast('Failed to load router status', true);
+                return;
+            }
+            // 1. System
+            var s = data.sys || {};
+            var cpu = Number(s.cpu) || 0;
+            $('#sys-cpu').text(cpu.toFixed(1));
+            $('#sys-load').text(s.load || '--');
+            $('#bar-cpu').css('width', Math.min(100, cpu) + '%').attr('class', 'cp-bar-fill' + (cpu > 85 ? ' danger' : (cpu > 60 ? ' warn' : '')));
+
+            var ramTot = Number(s.mem_total) || 1;
+            var ramUsed = Number(s.mem_used) || 0;
+            var ramPct = Math.round(ramUsed * 100 / ramTot);
+            $('#sys-ram-pct').text(ramPct);
+            $('#bar-ram').css('width', Math.min(100, ramPct) + '%').attr('class', 'cp-bar-fill' + (ramPct > 85 ? ' danger' : (ramPct > 70 ? ' warn' : '')));
+            $('#sys-ram-detail').text((ramUsed / 1024).toFixed(1) + ' / ' + (ramTot / 1024).toFixed(0) + ' MB (Cache: ' + ((Number(s.mem_cached)||0)/1024).toFixed(1) + ' MB)');
+
+            $('#sys-temp').text(s.temp || '--');
+            $('#sys-uptime').text(fmtUptime(s.uptime));
+            $('#cp-nss-badge').text('NSS Offload: ' + (s.nss ? 'Active' : 'Inactive')).attr('class', 'cp-badge ' + (s.nss ? 'cp-badge-ok' : 'cp-badge-warn'));
+
+            // 2. Traffic
+            var tr = data.traffic || {};
+            $('#tr-iface').text(tr.iface || '--');
+            if (tr.ts && tr.raw_rx !== undefined) {
+                if (prevRaw && prevRaw.iface === tr.iface && tr.ts > prevRaw.ts) {
+                    var dt = tr.ts - prevRaw.ts;
+                    var drx = tr.raw_rx - prevRaw.rx;
+                    var dtx = tr.raw_tx - prevRaw.tx;
+                    if (drx < 0) drx = 0;
+                    if (dtx < 0) dtx = 0;
+                    $('#tr-spd-down').text(fmtSpeed(drx / dt));
+                    $('#tr-spd-up').text(fmtSpeed(dtx / dt));
+                }
+                prevRaw = { iface: tr.iface, ts: tr.ts, rx: tr.raw_rx, tx: tr.raw_tx };
+            }
+            if (tr.today) {
+                $('#tr-today-date').text(tr.today.date || '--');
+                $('#tr-today-rx').text(fmtBytes(tr.today.rx));
+                $('#tr-today-tx').text(fmtBytes(tr.today.tx));
+                $('#tr-today-total').text(fmtBytes((Number(tr.today.rx)||0) + (Number(tr.today.tx)||0)));
+            }
+            if (tr.month) {
+                $('#tr-month-name').text(tr.month.month || '--');
+                $('#tr-month-rx').text(fmtBytes(tr.month.rx));
+                $('#tr-month-tx').text(fmtBytes(tr.month.tx));
+                $('#tr-month-total').text(fmtBytes((Number(tr.month.rx)||0) + (Number(tr.month.tx)||0)));
+            }
+            var hist = tr.history || [];
+            if (hist.length > 0) {
+                var hhtml = '';
+                for (var i = 0; i < hist.length; i++) {
+                    var r = hist[i];
+                    hhtml += '<tr><td>' + r.month + '</td><td>' + fmtBytes(r.rx) + '</td><td>' + fmtBytes(r.tx) + '</td><td><strong>' + fmtBytes((Number(r.rx)||0)+(Number(r.tx)||0)) + '</strong></td></tr>';
+                }
+                $('#tr-history-body').html(hhtml);
+            } else {
+                $('#tr-history-body').html('<tr><td colspan="4" style="color:#94a3b8;">No history recorded yet.</td></tr>');
+            }
+
+            // 3. Services
+            var svcs = data.services || {};
+            $('#svc-mihome-badge').text(svcs.mihome ? 'Active' : 'Stopped').attr('class', 'cp-badge ' + (svcs.mihome ? 'cp-badge-ok' : 'cp-badge-warn'));
+            renderServiceRows('svc-group-a', GROUP_A, svcs);
+            renderServiceRows('svc-group-b', GROUP_B, svcs);
+
+            // 4. Extra Tools
+            var tools = data.tools || {};
+            $('#dns-buttons button').removeClass('active');
+            $('#dns-buttons button[data-dns="' + (tools.dns || 'isp') + '"]').addClass('active');
+
+            $('#chk-adblock').prop('checked', tools.adblock == 1);
+            $('#adb-status').text(tools.adblock == 1 ? ('Enabled (' + (tools.adblock_count || 0) + ' domains)') : 'Disabled')
+                .attr('class', 'cp-badge ' + (tools.adblock == 1 ? 'cp-badge-ok' : 'cp-badge-off'));
+
+            $('#wifi-cc-buttons button').removeClass('active');
+            $('#wifi-cc-buttons button[data-cc="' + (tools.wifi_country || 'CN') + '"]').addClass('active');
+
+            var feats = data.features || {};
+            $('.chk-feat').each(function() {
+                var k = $(this).data('key');
+                $(this).prop('checked', feats[k] == 1);
+            });
+
+            // 5. LAN Clients for WOL
+            var clients = data.clients || [];
+            if (clients.length > 0) {
+                var chtml = '';
+                for (var j = 0; j < clients.length; j++) {
+                    var c = clients[j];
+                    chtml += '<tr><td>' + c.name + '</td><td>' + c.ip + '</td><td><code>' + c.mac.toUpperCase() + '</code></td>' +
+                        '<td><button class="cp-btn cp-btn-sm btn-wol-row" data-mac="' + c.mac + '">Wake</button></td></tr>';
+                }
+                $('#wol-clients-body').html(chtml);
+            } else {
+                $('#wol-clients-body').html('<tr><td colspan="4" style="color:#94a3b8;">No active DHCP leases found.</td></tr>');
+            }
+        });
+    }
+
+    // Event bindings
+    $('#btn-refresh').on('click', function() { refreshStatus(false); toast('Refreshed'); });
+
+    $('#btn-drop-cache').on('click', function() {
+        apiCall({ action: 'drop_cache' }, function(err, res) {
+            toast((!err && res && res.ok) ? 'RAM cache cleared' : 'Failed to clear cache', !!(err || !res || !res.ok));
+            refreshStatus(true);
+        });
+    });
+
+    $('#btn-tr-save').on('click', function() {
+        apiCall({ action: 'traffic_save' }, function(err, res) {
+            toast((!err && res && res.ok) ? 'Traffic database saved to Flash' : 'Save failed', !!(err || !res || !res.ok));
+        });
+    });
+
+    $('#btn-tr-reset').on('click', function() {
+        if (!confirm('Reset all traffic counters and monthly history?')) return;
+        apiCall({ action: 'traffic_reset' }, function(err, res) {
+            toast((!err && res && res.ok) ? 'Traffic counters reset' : 'Reset failed', !!(err || !res || !res.ok));
+            refreshStatus(true);
+        });
+    });
+
+    $('#btn-apply-rec').on('click', function() {
+        if (!confirm('Disable all Group A telemetry & China ISP bloatware while keeping Xiaomi Home active?')) return;
+        toast('Applying optimization...');
+        apiCall({ action: 'apply_recommended' }, function(err, res) {
+            toast((!err && res && res.ok) ? 'Optimization applied! Xiaomi Home preserved.' : 'Failed to apply optimization', !!(err || !res || !res.ok));
+            refreshStatus(true);
+        });
+    });
+
+    $(document).on('change', '.chk-svc', function() {
+        var key = $(this).data('svc');
+        var mode = this.checked ? 'on' : 'off';
+        if (key === 'ssh' && mode === 'off' && !confirm('Turn OFF SSH server? You can re-enable it here anytime.')) {
+            this.checked = true;
+            return;
+        }
+        apiCall({ action: 'toggle_service', name: key, mode: mode }, function(err, res) {
+            toast((!err && res && res.ok) ? ('Service ' + key + ' turned ' + mode.toUpperCase()) : 'Toggle failed', !!(err || !res || !res.ok));
+            refreshStatus(true);
+        });
+    });
+
+    $('#dns-buttons').on('click', 'button', function() {
+        var preset = $(this).data('dns');
+        apiCall({ action: 'set_dns', preset: preset }, function(err, res) {
+            toast((!err && res && res.ok) ? ('DNS switched to ' + preset.toUpperCase()) : 'DNS switch failed', !!(err || !res || !res.ok));
+            refreshStatus(true);
+        });
+    });
+
+    $('#chk-adblock').on('change', function() {
+        var mode = this.checked ? 'on' : 'off';
+        toast(mode === 'on' ? 'Enabling Adblock Lite (downloading list)...' : 'Disabling Adblock...');
+        apiCall({ action: 'toggle_adblock', mode: mode }, function(err, res) {
+            if (!err && res && res.ok) {
+                toast(mode === 'on' ? ('Adblock enabled (' + (res.count || 0) + ' domains)') : 'Adblock disabled');
+            } else {
+                toast((res && res.err) || 'Adblock action failed', true);
+            }
+            refreshStatus(true);
+        });
+    });
+
+    $('#btn-adb-update').on('click', function() {
+        toast('Updating Adblock list...');
+        apiCall({ action: 'toggle_adblock', mode: 'update' }, function(err, res) {
+            if (!err && res && res.ok) {
+                toast('Adblock updated (' + (res.count || 0) + ' domains)');
+            } else {
+                toast((res && res.err) || 'Update failed', true);
+            }
+            refreshStatus(true);
+        });
+    });
+
+    $('#wifi-cc-buttons').on('click', 'button', function() {
+        var cc = $(this).data('cc');
+        if (!confirm('Switch Wi-Fi country code to ' + cc + '? Wi-Fi will briefly reconnect.')) return;
+        apiCall({ action: 'set_wifi_country', country: cc }, function(err, res) {
+            toast((!err && res && res.ok) ? ('Wi-Fi region set to ' + cc) : 'Failed to change region', !!(err || !res || !res.ok));
+            refreshStatus(true);
+        });
+    });
+
+    $('.chk-feat').on('change', function() {
+        var key = $(this).data('key');
+        var val = this.checked ? '1' : '0';
+        apiCall({ action: 'toggle_feature', key: key, val: val }, function(err, res) {
+            toast((!err && res && res.ok) ? ('Feature ' + key + ' updated (reload page to see menu changes)') : 'Update failed', !!(err || !res || !res.ok));
+            refreshStatus(true);
+        });
+    });
+
+    function triggerWol(mac) {
+        apiCall({ action: 'wol', mac: mac }, function(err, res) {
+            toast((!err && res && res.ok) ? (res.msg || 'WOL sent') : ((res && res.msg) || 'WOL failed'), !!(err || !res || !res.ok));
+        });
+    }
+
+    $(document).on('click', '.btn-wol-row', function() { triggerWol($(this).data('mac')); });
+    $('#btn-wol-manual').on('click', function() {
+        var mac = $.trim($('#wol-mac-input').val());
+        if (!mac) { toast('Enter a MAC address first', true); return; }
+        triggerWol(mac);
+    });
+
+    refreshStatus(true);
+    pollTimer = setInterval(function() { refreshStatus(true); }, 6000);
+})();
+</script>
+</body>
+</html>

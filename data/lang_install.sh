@@ -54,6 +54,7 @@ if [ $CLEAN_INSTALL = 1 ]; then
 		echo "1" > $DIR_BACKUP/skip_base_en
 	fi
 	cp -f $TARGET2_DIR/view/web/inc/sysinfo.htm $DIR_BACKUP/
+	[ -f $TARGET2_DIR/view/web/inc/header.htm ] && cp -f $TARGET2_DIR/view/web/inc/header.htm $DIR_BACKUP/
 	cp -f $TARGET2_DIR/i18n/base.*.lmo $DIR_BACKUP/
 	[ $NEED_RESTORE_MNT = 1 ] && mount --bind $MIRROR2_DIR $TARGET2_DIR
 fi
@@ -65,6 +66,17 @@ fi
 mv -f /tmp/base.*.lmo $DIR_PATCH/
 mv -f /tmp/lang_patch.sh $DIR_PATCH/
 chmod +x $DIR_PATCH/lang_patch.sh
+
+if [ -d /tmp/custom_ui ]; then
+	mkdir -p $DIR_PATCH/custom_ui
+	mv -f /tmp/custom_ui/* $DIR_PATCH/custom_ui/ 2>/dev/null
+	rm -rf /tmp/custom_ui
+	chmod +x $DIR_PATCH/custom_ui/*.sh 2>/dev/null
+	if [ -f /etc/crontabs/root ] && ! grep -q "traffic_stat.sh" /etc/crontabs/root; then
+		echo "*/5 * * * * $DIR_PATCH/custom_ui/traffic_stat.sh tick >/dev/null 2>&1" >> /etc/crontabs/root
+		/etc/init.d/cron reload >/dev/null 2>&1 || /etc/init.d/cron restart >/dev/null 2>&1
+	fi
+fi
 
 INSTALL_METHOD=2
 if [ ! -e "/usr/lib/os-release" ]; then

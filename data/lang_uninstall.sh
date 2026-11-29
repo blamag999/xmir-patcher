@@ -24,11 +24,19 @@ if [ -d $DIR_BACKUP ]; then
 	fi
 	cp -f $DIR_BACKUP/base.*.lmo /usr/lib/lua/luci/i18n/
 	cp -f $DIR_BACKUP/sysinfo.htm /usr/lib/lua/luci/view/web/inc/
+	[ -f $DIR_BACKUP/header.htm ] && cp -f $DIR_BACKUP/header.htm /usr/lib/lua/luci/view/web/inc/
 fi
 
-if grep -q '/lang_patch.sh' /etc/crontabs/root ; then
-	# remove older version of patch
-	grep -v "/lang_patch.sh" /etc/crontabs/root > /etc/crontabs/root.new
+rm -f /usr/lib/lua/luci/controller/web/custom.lua
+rm -f /usr/lib/lua/luci/view/web/custom.htm
+
+if mount | grep -q " on /usr/lib/lua/xiaoqiang "; then
+	umount -l /usr/lib/lua/xiaoqiang 2>/dev/null
+	rm -rf /tmp/_usr_lib_lua_xiaoqiang
+fi
+
+if [ -f /etc/crontabs/root ] && grep -qE '/lang_patch\.sh|traffic_stat\.sh' /etc/crontabs/root ; then
+	grep -vE '/lang_patch\.sh|traffic_stat\.sh' /etc/crontabs/root > /etc/crontabs/root.new
 	mv /etc/crontabs/root.new /etc/crontabs/root
 	/etc/init.d/cron restart
 fi
@@ -36,12 +44,15 @@ uci delete firewall.auto_lang_patch
 uci commit firewall
 
 rm -rf $DIR_BACKUP
+rm -rf $DIR_PATCH/custom_ui
 rm -f $DIR_PATCH/lang_patch.sh
 rm -f $DIR_PATCH/base.*.lmo
+rm -f /etc/dnsmasq.d/xmir_dns.conf /etc/dnsmasq.d/xmir_privacy.conf /tmp/dnsmasq.d/xmir_adblock.conf
 rm -f $INST_FLAG_FN
 rm -f $SYNCOBJECT1
 rm -f $SYNCOBJECT2
 
+/etc/init.d/dnsmasq restart >/dev/null 2>&1
 luci-reload
 rm -f /tmp/luci-indexcache
 luci-reload
