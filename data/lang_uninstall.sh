@@ -22,6 +22,17 @@ if [ -d /data/xmir_custom/service-backup ]; then
 	fi
 fi
 
+PAUSE_SCRIPT="$DIR_PATCH/custom_ui/pause_firewall.sh"
+if [ -x "$PAUSE_SCRIPT" ]; then
+	if ! "$PAUSE_SCRIPT" uninstall; then
+		echo "Device pause cleanup failed. Retry before uninstalling." >&2
+		exit 1
+	fi
+elif [ -e /data/xmir_custom/paused_macs.conf ] || uci -q get firewall.xmir_device_pause >/dev/null; then
+	echo "Device pause helper is missing. Restore it before uninstalling." >&2
+	exit 1
+fi
+
 if [ -d $DIR_BACKUP ]; then
 	if [ -f $DIR_BACKUP/fw_stable ]; then
 		sed -i "s/option CHANNEL 'release'/option CHANNEL 'stable'/g" /usr/share/xiaoqiang/xiaoqiang_version

@@ -105,6 +105,41 @@ local function read_device_settings(path, aliases, fs)
 	return records
 end
 
+local PAUSE_SH = "/etc/crontabs/patches/custom_ui/pause_firewall.sh"
+local PAUSED_FILE = DEVICE_DIR .. "/paused_macs.conf"
+
+local function lan_device_name(sys)
+	local status = sys.exec("ubus call network.interface.lan status 2>/dev/null") or ""
+	local lan = status:match('"l3_device"%s*:%s*"([^"]+)"') or status:match('"device"%s*:%s*"([^"]+)"')
+	if lan and lan:match("^[%w_.:][%w_.:%-]*$") then return lan end
+end
+
+local function management_mac(http, sys)
+	local peer = http.getenv("REMOTE_ADDR") or ""
+	peer = peer:match("^::[fF][fF][fF][fF]:([%d.]+)$") or peer
+	peer = peer:match("^([%x:%.]+)%%[%w_.%-]+$") or peer
+	if not peer:match("^[%x:%.]+$") or #peer > 45 then return nil end
+	local family = peer:find(":", 1, true) and "-6" or "-4"
+	if family == "-4" and not peer:match("^%d+%.%d+%.%d+%.%d+$") then return nil end
+	local lan = lan_device_name(sys)
+	if not lan then return nil end
+	local route = sys.exec("ip " .. family .. " route get " .. shell_quote(peer) .. " 2>/dev/null") or ""
+	local first = route:match("^[^\r\n]+") or ""
+	if first:match("%s+via%s+") or first:match("%s+dev%s+(%S+)") ~= lan then return nil end
+	local neighbours = sys.exec("ip " .. family .. " neigh show dev " .. shell_quote(lan) .. " 2>/dev/null") or ""
+	local found
+	for line in neighbours:gmatch("[^\r\n]+") do
+		local ip, raw_mac = line:match("^(%S+)%s+.*lladdr%s+(%S+)")
+		local state = line:match("(%S+)%s*$")
+		if ip == peer and (state == "REACHABLE" or state == "STALE" or state == "DELAY" or state == "PROBE" or state == "PERMANENT") then
+			local mac = normalize_mac(raw_mac)
+			if mac and found and mac ~= found then return nil end
+			found = mac or found
+		end
+	end
+	return found
+end
+
 local function lan_devices(sys)
 	local devices = {}
 	local function lookup(mac)
@@ -124,9 +159,7 @@ local function lan_devices(sys)
 		end
 	end)
 
-	local lan_status = sys.exec("ubus call network.interface.lan status 2>/dev/null") or ""
-	local lan = lan_status:match('"l3_device"%s*:%s*"([^"]+)"')
-		or lan_status:match('"device"%s*:%s*"([^"]+)"')
+	local lan = lan_device_name(sys)
 	if not lan then return devices end
 
 	read_lines("/proc/net/arp", function(line)
@@ -163,12 +196,21 @@ local function oui_names(sys, fs, prefixes)
 	end)
 end
 
-local function inventory(sys, fs)
+local function inventory(http, sys, fs)
 	local aliases = read_device_settings(ALIASES_FILE, true, fs)
 	local trusted = read_device_settings(TRUSTED_FILE, false, fs)
 	if not aliases or not trusted then return { ok = false, err = "Cannot read saved device settings" } end
-	local results, prefixes = {}, {}
-	for mac, device in pairs(lan_devices(sys)) do
+	local paused = read_device_settings(PAUSED_FILE, false, fs)
+	if not paused then return { ok = false, err = "Cannot read saved pause settings" } end
+	local admin = management_mac(http, sys)
+	local pause_available = admin ~= nil and (sys.exec(PAUSE_SH .. " status") or ""):match("^ready%s*$") ~= nil
+	local current, results, prefixes = lan_devices(sys), {}, {}
+	for mac in pairs(paused) do
+		if not current[mac] then current[mac] = { mac = mac, saved_only = true } end
+	end
+	for mac, device in pairs(current) do
+		device.paused = paused[mac] == true
+		device.can_pause = pause_available and admin ~= mac
 		device.alias = aliases[mac]
 		device.trusted = trusted[mac] == true
 		device.active = device.active == true
@@ -181,7 +223,7 @@ local function inventory(sys, fs)
 		device.vendor = prefixes[device.mac:sub(1, 8):gsub(":", "-")] or nil
 	end
 	table.sort(results, function(a, b) return a.mac < b.mac end)
-	return { ok = true, devices = results }
+	return { ok = true, devices = results, pause_available = pause_available }
 end
 
 local function save_device_settings(path, records, aliases, fs)
@@ -566,7 +608,7 @@ function action_api()
 		local fs = require("nixio.fs")
 		local result
 		if act == "devices" then
-			result = inventory(sys, fs)
+			result = inventory(http, sys, fs)
 		elseif http.getenv("REQUEST_METHOD") == "POST" then
 			result = update_device_settings(http, sys, fs, act)
 		else
@@ -574,6 +616,25 @@ function action_api()
 		end
 		http.prepare_content("application/json")
 		http.write_json(result)
+		return
+	end
+
+	if act == "device_pause" or act == "device_resume" then
+		local mac = normalize_mac(http.formvalue("mac"))
+		if http.getenv("REQUEST_METHOD") ~= "POST" or not mac then
+			write_raw_json('{"ok":false,"err":"A POST with a valid MAC is required"}')
+			return
+		end
+		if act == "device_pause" then
+			local admin = management_mac(http, sys)
+			if not admin or mac == admin or not lan_devices(sys)[mac] then
+				write_raw_json('{"ok":false,"err":"Pause is unavailable for this device or management session"}')
+				return
+			end
+			write_raw_json(sys.exec(PAUSE_SH .. " pause " .. shell_quote(mac) .. " " .. shell_quote(admin)))
+		else
+			write_raw_json(sys.exec(PAUSE_SH .. " resume " .. shell_quote(mac)))
+		end
 		return
 	end
 

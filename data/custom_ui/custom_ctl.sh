@@ -834,6 +834,8 @@ do_drop_cache() {
 
 do_apply_boot() {
 	# Re-apply non-persistent RAM configs after reboot
+	local pause_script="/etc/crontabs/patches/custom_ui/pause_firewall.sh"
+	[ ! -x "$pause_script" ] || "$pause_script" reload >/dev/null 2>&1
 	local led=$(conf_get svc_front_led)
 	if [ "$led" = "off" ]; then
 		xqled sys_off >/dev/null 2>&1

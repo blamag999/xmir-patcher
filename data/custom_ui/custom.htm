@@ -284,6 +284,7 @@ local ver = require("xiaoqiang.XQVersion").webVersion
                             <button type="button" class="cp-btn cp-btn-sm" id="btn-trust-cancel">Cancel</button>
                         </div>
                     </div>
+                    <p id="device-pause-status" class="cp-stat-sub" role="status"></p>
                     <div id="device-list-status" class="cp-stat-sub" role="status"></div>
                     <div style="overflow-x:auto;">
                         <table class="cp-table">
@@ -414,7 +415,7 @@ local ver = require("xiaoqiang.XQVersion").webVersion
                 name.append($('<div>').addClass('cp-stat-sub').text('Private / Local MAC'));
             }
             row.append(name, $('<td>').text(device.ip || '—'), $('<td>').append($('<code>').text(device.mac)));
-            var status = $('<td>').text(device.active ? 'Active' : 'Seen recently');
+            var status = $('<td>').text(device.active ? 'Active' : (device.saved_only ? 'Saved device' : 'Seen recently'));
             if (device.trusted) {
                 status.append(' ').append($('<span>').addClass('cp-badge cp-badge-ok').text('Trusted'));
             } else if (device.active) {
@@ -422,22 +423,35 @@ local ver = require("xiaoqiang.XQVersion").webVersion
             } else {
                 status.append(' ').append($('<span>').addClass('cp-badge cp-badge-off').text('Untrusted'));
             }
+            if (device.paused) status.append(' ').append($('<span>').addClass('cp-badge cp-badge-warn').text('Pause configured'));
             var actions = $('<div>').addClass('cp-btn-group');
-            function addButton(label, callback) {
+            function addButton(label, callback, disabled) {
                 actions.append($('<button>', { type: 'button' }).addClass('cp-btn cp-btn-sm')
-                    .text(label).on('click', callback));
+                    .text(label).prop('disabled', !!disabled).on('click', callback));
             }
-            addButton('Rename', function() {
-                var name = window.prompt('Enter an alias. Leave blank to remove the alias.', device.alias || '');
-                if (name === null) return;
-                updateDevices({ action: 'device_rename', mac: device.mac, name: name }, 'Device name saved');
-            });
-            if (!device.trusted) {
-                addButton('Trust', function() {
-                    updateDevices({ action: 'device_trust', mac: device.mac }, 'Device trusted');
+            if (!device.saved_only) {
+                addButton('Rename', function() {
+                    var name = window.prompt('Enter an alias. Leave blank to remove the alias.', device.alias || '');
+                    if (name === null) return;
+                    updateDevices({ action: 'device_rename', mac: device.mac, name: name }, 'Device name saved');
                 });
+                if (!device.trusted) {
+                    addButton('Trust', function() {
+                        updateDevices({ action: 'device_trust', mac: device.mac }, 'Device trusted');
+                    });
+                }
             }
             addButton('Wake', function() { triggerWol(device.mac); });
+            if (device.paused) {
+                addButton('Resume', function() {
+                    updateDevices({ action: 'device_resume', mac: device.mac }, 'WAN pause removed');
+                });
+            } else {
+                addButton('Pause Internet', function() {
+                    if (!window.confirm('Pause Internet for ' + deviceName(device) + '? Existing accelerated flows may take longer to stop.')) return;
+                    updateDevices({ action: 'device_pause', mac: device.mac }, 'New WAN connections blocked. Existing accelerated flows may continue.');
+                }, !device.can_pause);
+            }
             row.append(status, $('<td>').append(actions));
             body.append(row);
         });
@@ -455,6 +469,9 @@ local ver = require("xiaoqiang.XQVersion").webVersion
                 return;
             }
             $('#device-list-status').text('');
+            $('#device-pause-status').text(res.pause_available
+                ? 'Pause applies to new WAN connections. LAN access is preserved.'
+                : 'Pause is unavailable for this management session or firewall layout.');
             knownDevices = Array.isArray(res.devices) ? res.devices : [];
             renderDevices();
         });

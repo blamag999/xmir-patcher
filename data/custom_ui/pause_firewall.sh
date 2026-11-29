@@ -1,0 +1,238 @@
+#!/bin/sh
+# fw3 include and CLI for the CR8806 per-device WAN policy.
+DATA_DIR=/data/xmir_custom
+PAUSED_FILE="$DATA_DIR/paused_macs.conf"
+LOCK=/tmp/xmir-device-pause.lock
+CHAIN=XMIR_DEV_PAUSE
+INCLUDE=firewall.xmir_device_pause
+INCLUDE_PATH=/etc/crontabs/patches/custom_ui/pause_firewall.sh
+
+valid_mac() {
+	printf '%s\n' "$1" | grep -Eq '^([0-9A-F]{2}:){5}[0-9A-F]{2}$'
+}
+
+router_mode() {
+	case "$(uci -q get xiaoqiang.common.NETMODE)" in
+		controller|router) ;;
+		*) return 1 ;;
+	esac
+	[ "$(uci -q get misc.hardware.model)" = CR8806 ]
+}
+
+fw3_rules() {
+	local rules
+	rules=$("$@" 2>/dev/null) || return 1
+	printf '%s\n' "$rules" | sed 's/ -m comment --comment "!fw3[^"]*" / /g; s/ -m comment --comment !fw3 / /g'
+}
+
+# Only interfaces in the live fw3 LAN forwarding and WAN destination chains
+# are eligible. Reject unrecognized rule layouts instead of guessing devices.
+zone_devices() {
+	local family="$1" kind="$2" rules
+	case "$kind" in
+		lan)
+			rules=$(fw3_rules "$family" -w 2 -S FORWARD) || return 1
+			printf '%s\n' "$rules" | awk '
+				NF==6 && $1=="-A" && $2=="FORWARD" && $3=="-i" &&
+				$4 ~ /^[A-Za-z0-9_.:-]+$/ && $4 !~ /^-/ && $5=="-j" && $6=="zone_lan_forward" {print $4}' | sort -u
+			;;
+		wan)
+			rules=$(fw3_rules "$family" -w 2 -S zone_wan_dest_ACCEPT) || return 1
+			printf '%s\n' "$rules" | awk '
+				NF==6 && $1=="-A" && $2=="zone_wan_dest_ACCEPT" && $3=="-o" &&
+				$4 ~ /^[A-Za-z0-9_.:-]+$/ && $4 !~ /^-/ && $5=="-j" && $6=="ACCEPT" {print $4}' | sort -u
+			;;
+	esac
+}
+
+get_topology() {
+	local family="$1" rules
+	rules=$(fw3_rules "$family" -w 2 -S zone_lan_forward) || return 1
+	printf '%s\n' "$rules" | grep -Fxq -- '-A zone_lan_forward -j zone_wan_dest_ACCEPT' || return 1
+	lan_devices=$(zone_devices "$family" lan) || return 1
+	wan_devices=$(zone_devices "$family" wan) || return 1
+	[ -n "$lan_devices" ] && [ -n "$wan_devices" ]
+}
+
+# Remove only our own insertion points and chain. No broad rule or flow flush.
+clear_family() {
+	local family="$1" rules jumps in_dev out_dev tables
+	rules=$("$family" -w 2 -S FORWARD 2>/dev/null) || return 1
+	jumps=$(printf '%s\n' "$rules" | awk -v chain="$CHAIN" '
+		NF==8 && $1=="-A" && $2=="FORWARD" && $3=="-i" && $5=="-o" && $7=="-j" && $8==chain &&
+		$4 ~ /^[A-Za-z0-9_.:-]+$/ && $6 ~ /^[A-Za-z0-9_.:-]+$/ && $4 !~ /^-/ && $6 !~ /^-/ { print $4, $6 }')
+	if [ -n "$jumps" ]; then
+		while read -r in_dev out_dev; do
+			"$family" -w 2 -D FORWARD -i "$in_dev" -o "$out_dev" -j "$CHAIN" || return 1
+		done <<JUMPS
+$jumps
+JUMPS
+	fi
+	tables=$("$family" -w 2 -S 2>/dev/null) || return 1
+	if printf '%s\n' "$tables" | grep -Fxq -- "-N $CHAIN"; then
+		"$family" -w 2 -F "$CHAIN" && "$family" -w 2 -X "$CHAIN" || return 1
+	fi
+}
+
+clear_policy() {
+	local result=0
+	clear_family iptables || result=1
+	clear_family ip6tables || result=1
+	return "$result"
+}
+
+apply_family() {
+	local family="$1" policy="$2" lan_devices wan_devices in_dev out_dev mac count=0 rules prefix
+	get_topology "$family" || return 1
+	"$family" -w 2 -N "$CHAIN" || return 1
+	while IFS= read -r mac; do
+		valid_mac "$mac" || return 1
+		"$family" -w 2 -A "$CHAIN" -m mac --mac-source "$mac" -j REJECT || return 1
+		"$family" -w 2 -C "$CHAIN" -m mac --mac-source "$mac" -j REJECT || return 1
+	done < "$policy"
+	for in_dev in $lan_devices; do
+		for out_dev in $wan_devices; do
+			[ "$in_dev" != "$out_dev" ] || return 1
+			"$family" -w 2 -I FORWARD 1 -i "$in_dev" -o "$out_dev" -j "$CHAIN" || return 1
+			count=$((count + 1))
+		done
+	done
+
+	rules=$("$family" -w 2 -S FORWARD) || return 1
+	prefix=$(printf '%s\n' "$rules" | awk -v n="$count" '$1=="-A" && ++k<=n')
+	for in_dev in $lan_devices; do
+		for out_dev in $wan_devices; do
+			printf '%s\n' "$prefix" | grep -Fxq -- "-A FORWARD -i $in_dev -o $out_dev -j $CHAIN" || return 1
+		done
+	done
+}
+
+apply_policy() {
+	local policy="$1"
+	clear_policy || return 1
+	[ -s "$policy" ] || return 0
+	router_mode && apply_family iptables "$policy" && apply_family ip6tables "$policy"
+}
+
+register_include() {
+	local changes
+	if [ "$(uci -q get "$INCLUDE.path")" = "$INCLUDE_PATH" ]; then
+		[ "$(uci -q get "$INCLUDE.enabled")" = 1 ] && [ "$(uci -q get "$INCLUDE.reload")" = 1 ]
+		return $?
+	fi
+	changes=$(uci changes firewall) || return 1
+	[ -z "$changes" ] && ! uci -q get "$INCLUDE" >/dev/null || return 1
+	if uci set "$INCLUDE=include" &&
+	   uci set "$INCLUDE.type=script" &&
+	   uci set "$INCLUDE.path=$INCLUDE_PATH" &&
+	   uci set "$INCLUDE.enabled=1" &&
+	   uci set "$INCLUDE.family=any" &&
+	   uci set "$INCLUDE.reload=1" &&
+	   uci commit firewall; then
+		return 0
+	fi
+	uci -q revert "$INCLUDE"
+	return 1
+}
+
+unregister_include() {
+	local changes
+	uci -q get "$INCLUDE" >/dev/null || return 0
+	[ "$(uci -q get "$INCLUDE.path")" = "$INCLUDE_PATH" ] || return 1
+	changes=$(uci changes firewall) || return 1
+	[ -z "$changes" ] || return 1
+	if uci delete "$INCLUDE" && uci commit firewall; then return 0; fi
+	uci -q revert "$INCLUDE"
+	return 1
+}
+
+error() {
+	printf '{"ok":false,"err":"%s"}\n' "$1"
+	return 1
+}
+
+update_policy() {
+	local mode="$1" mac="$2" administrator="$3"
+	valid_mac "$mac" || { error 'Invalid device MAC'; return 1; }
+	if [ "$mode" = pause ]; then
+		if ! router_mode || ! valid_mac "$administrator" || [ "$mac" = "$administrator" ]; then
+			error 'Pause is unavailable for this device or management session'
+			return 1
+		fi
+		# Validate both families before changing the current policy.
+		if ! get_topology iptables || ! get_topology ip6tables; then
+			error 'Cannot verify IPv4 and IPv6 LAN-to-WAN forwarding'
+			return 1
+		fi
+	fi
+	local pending="$LOCK/pending"
+	if [ -f "$PAUSED_FILE" ]; then
+		awk -v mac="$mac" '$0 != mac' "$PAUSED_FILE" > "$pending" || return 1
+	else
+		: > "$pending" || return 1
+	fi
+	if [ "$mode" = pause ]; then printf '%s\n' "$mac" >> "$pending" || return 1; fi
+	sort -u "$pending" > "$LOCK/sorted" || return 1
+	pending="$LOCK/sorted"
+
+	if apply_policy "$pending" > "$LOCK/apply.log" 2>&1 &&
+	   { [ ! -s "$pending" ] || register_include > "$LOCK/apply.log" 2>&1; }; then
+		if { [ ! -s "$pending" ] && [ ! -f "$PAUSED_FILE" ]; } ||
+		   { [ -f "$PAUSED_FILE" ] && cmp -s "$pending" "$PAUSED_FILE"; } ||
+		   { mkdir -p "$DATA_DIR" && cp "$pending" "$PAUSED_FILE.tmp" && mv -f "$PAUSED_FILE.tmp" "$PAUSED_FILE"; }; then
+			printf '{"ok":true}\n'
+			return 0
+		fi
+	fi
+	rm -f "$PAUSED_FILE.tmp"
+	if apply_policy "$PAUSED_FILE" > "$LOCK/restore.log" 2>&1; then
+		error 'Pause change failed; previous policy restored'
+	else
+		if clear_policy > "$LOCK/restore.log" 2>&1; then
+			error 'Pause change and rollback failed; runtime rules cleared, saved policy retained'
+		else
+			error 'Pause change and rollback failed; check firewall locally'
+		fi
+	fi
+}
+
+main() {
+	local action="${1:-reload}" lan_devices wan_devices
+	if [ "$action" = status ]; then
+		if router_mode && get_topology iptables && get_topology ip6tables; then printf 'ready\n'; fi
+		return 0
+	fi
+	if [ "$action" = reload ] && [ ! -s "$PAUSED_FILE" ]; then return 0; fi
+	if [ "$action" = uninstall ] && [ ! -e "$PAUSED_FILE" ] &&
+	   ! uci -q get "$INCLUDE" >/dev/null &&
+	   ! iptables -w 2 -S "$CHAIN" >/dev/null 2>&1 &&
+	   ! ip6tables -w 2 -S "$CHAIN" >/dev/null 2>&1; then
+		return 0
+	fi
+	umask 077
+	local attempt=0
+	while ! mkdir "$LOCK" 2>/dev/null; do
+		attempt=$((attempt + 1))
+		[ "$attempt" -lt 5 ] || { error 'Pause settings are busy'; return 1; }
+		sleep 1
+	done
+	trap 'rm -f "$LOCK/pending" "$LOCK/sorted" "$LOCK/apply.log" "$LOCK/restore.log"; rmdir "$LOCK"' EXIT
+	trap 'exit 1' HUP INT TERM
+
+	case "$action" in
+		pause|resume) update_policy "$action" "$2" "$3" ;;
+		reload)
+			if ! apply_policy "$PAUSED_FILE"; then
+				clear_policy
+				logger -t xmir-pause 'Unable to reapply device pause to both address families'
+				return 1
+			fi
+			;;
+		uninstall)
+			clear_policy && unregister_include && rm -f "$PAUSED_FILE"
+			;;
+		*) return 1 ;;
+	esac
+}
+
+main "$@"

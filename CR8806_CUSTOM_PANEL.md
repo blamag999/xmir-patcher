@@ -223,3 +223,17 @@ Khi bật Google Sheets Sync, router lấy mẫu mỗi 5 phút và giữ lịch 
 Cập nhật cả `Code.gs` và `Dashboard.html` trong bản triển khai Apps Script. Sheet v4 thêm ba cột cuối vào `RawSamples`. Khi chuyển từ v3, tab cũ được giữ làm backup, còn các trường gốc, `post_mig`, baseline, mốc dọn và `UnverifiedSamples` được giữ. Router cũ vẫn gửi được vào Sheet v4 với ba trường mới để trống. Hàng đợi 15 cột được bổ sung ba trường trống mà giữ nguyên ID và số byte. Dòng gộp chỉ dùng cho tổng lưu lượng.
 
 **Nghiệm thu trên CR8806 thật:** đối chiếu Mbps với một đầu cắm 100 Mbps và một đầu cắm 1 Gbps, kiểm tra mất link, thử ping hết thời gian chờ, rồi đối chiếu phân loại một máy có dây và hai thiết bị ở hai băng tần Wi-Fi. Trên bản sao Google Sheet, đối chiếu tổng UP/DOWN và cờ baseline trước và sau nâng cấp, rồi gửi lại một lô cũ.
+
+## 11. Pause / Resume Internet theo thiết bị
+
+Trong **LAN Devices**, **Pause Internet** áp dụng quy tắc từ LAN ra WAN cho MAC đã chọn trên cả IPv4 và IPv6. Router xác minh MAC của phiên quản trị từ địa chỉ kết nối và bảng láng giềng LAN. Nút Pause bị vô hiệu hóa cho phiên chưa xác minh được, cho chính thiết bị đang quản trị và cho cấu hình ngoài chế độ router được hỗ trợ. **Resume** vẫn khả dụng cho thiết bị đã lưu kể cả khi nó ngắt kết nối.
+
+Helper kiểm tra điểm gắn quy tắc trong các chain fw3 đang chạy trước khi lưu `/data/xmir_custom/paused_macs.conf`. Lỗi ở một họ địa chỉ kích hoạt hoàn tác. Khi lưu lần đầu, panel đăng ký một firewall include để áp lại danh sách sau khi nạp lại firewall. Trình gỡ panel dọn các quy tắc của tính năng, include và danh sách Pause. Nếu dọn thất bại, trình gỡ dừng để giữ đường phục hồi.
+
+**Luồng đã được tăng tốc NSS/ECM có thể tiếp tục.** Nút Pause áp dụng quy tắc cho kết nối WAN mới. Nếu cần khôi phục toàn bộ thiết bị đang Pause từ phiên SSH nội bộ, chạy lệnh dọn riêng của tính năng:
+
+```sh
+/etc/crontabs/patches/custom_ui/pause_firewall.sh uninstall
+```
+
+**Nghiệm thu trên CR8806 thật:** thử từ phiên quản trị IPv4 và IPv6, kiểm tra chặn WAN và giữ truy cập LAN trên thiết bị đích, xác nhận thiết bị khác vẫn dùng mạng, đo tác động lên video đang chạy, rồi thử firewall reload, reboot, Resume và gỡ panel. Mô phỏng ngoại tuyến đã bao phủ lỗi áp dụng IPv6 và khôi phục nguyên trạng của hai họ địa chỉ.
