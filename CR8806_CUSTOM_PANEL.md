@@ -165,6 +165,7 @@ Mốc đối chiếu là tài liệu gốc ở commit `2329680` và ảnh firmwa
    - Vào **Project Settings (biểu tượng bánh răng) → Script Properties**, thêm **2 thuộc tính bắt buộc, khác nhau, dài ≥ 8 ký tự và không bắt đầu bằng `CHANGE_ME`** *(cơ chế fail-closed sẽ từ chối cả `GET` và `POST` nếu chưa đặt đúng)*:
      - `INGEST_TOKEN`: mã bí mật dùng riêng cho router gửi số liệu.
      - `VIEW_TOKEN`: mã bí mật dùng riêng để mở trang Dashboard.
+     - `TRAFFIC_TIME_ZONE` lưu múi giờ dùng để chia ngày và tháng. Khi khởi tạo bộ dữ liệu mới, mặc định dùng múi giờ của Sheet. Khi cập nhật bộ dữ liệu đã có lịch sử, mặc định giữ múi giờ Apps Script mà các bản trước `95a0de8` dùng. Nếu đã dùng một múi giờ khác để tổng hợp, đặt giá trị IANA đúng với lịch sử trước lần chạy đầu tiên (ví dụ `Asia/Ho_Chi_Minh`). Đổi múi giờ tổng hợp của bộ dữ liệu đang có cần xử lý lịch sử và mốc dọn cùng nhau.
    - *(Tùy chọn)* Vào mục **Triggers** (biểu tượng đồng hồ) → thêm trigger chạy hàm `pruneOldRawSamples` mỗi ngày lúc 03:00 để tự tổng hợp, chốt `LAST_PRUNED_DATE` trước rồi xóa theo dải dòng các mẫu thô quá 7 ngày.
 3. Bấm **Deploy → New deployment → Web app**:
    - **Execute as:** `Me`
