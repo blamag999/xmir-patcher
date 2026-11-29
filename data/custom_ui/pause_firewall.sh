@@ -260,14 +260,14 @@ update_policy() {
 	if apply_policy "$pending" > "$work/apply.log" 2>&1 &&
 	   { [ ! -s "$pending" ] || register_include > "$work/apply.log" 2>&1; }; then
 		if save_policy "$pending"; then
-			mark_verified
+			mark_verified && rm -f "$APPLYING"
 			printf '{"ok":true}\n'
 			return 0
 		fi
 	fi
 	rm -f "$PAUSED_FILE.tmp"
 	if apply_policy "$PAUSED_FILE" > "$work/restore.log" 2>&1; then
-		mark_verified
+		mark_verified && rm -f "$APPLYING"
 		error 'Pause change failed; previous policy restored'
 	else
 		: > "$PENDING"

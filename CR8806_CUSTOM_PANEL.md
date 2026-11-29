@@ -245,3 +245,19 @@ Helper dò tùy chọn chờ khóa của từng công cụ xtables, dùng khóa 
 - Đối chiếu công cụ với binary thực tế trong ROM. BusyBox v1.25.1 dùng `timeout -t SECONDS ...`. Trước khi sửa Pause / Resume, kiểm tra trực tiếp cờ và khả năng của `iptables`, `ip6tables`, `conntrack` và cơ chế ECM trên router.
 - Mô phỏng Google Sheets với ô ngày trả về `Date` và chuỗi số như `42.0` trả về `Number`. Xác nhận `sample_id`, `post_mig`, UP/DOWN và ngày vẫn đúng. Chạy ca so sánh chuẩn hóa bằng `node --test google_dashboard/test/migration-coercion.test.js`.
 - Kiểm tra phân nhóm thiết bị với `REACHABLE`, `DELAY`, `PROBE` và `STALE`. Chỉ tính hàng xóm `STALE` nếu MAC vẫn có trong bảng bridge. Kiểm tra khóa quét quá 60 giây được thu hồi và khóa mới vẫn chặn quét đồng thời.
+
+## 12. Tóm tắt thay đổi trên firmware & Checklist kiểm tra nhanh
+
+| Nhóm | Tệp trên router | Thay đổi chính |
+| :--- | :--- | :--- |
+| **LAN Devices** | `custom.lua`, `custom.htm` | Gộp DHCP + ARP + IPv4 `REACHABLE`, nhãn `NEW`/Alias/Trust, OUI từ ROM, Wake-on-LAN. |
+| **Wi-Fi Advisor** | `custom.lua`, `custom.htm` | Quét `iwinfo` theo xác nhận, khóa quét thu hồi sau 60s, ưu tiên kênh 5 GHz không DFS. |
+| **Network Metrics & v4** | `traffic_stat.sh`, `Code.gs`, `Dashboard.html` | Thêm `wan_speed` (`swconfig switch1` → `ethtool`), `ping_ms`, `clients_band`; Schema v4, giữ `TRAFFIC_TIME_ZONE`, sửa tổng theo ngày gốc khi retry. |
+| **Device Pause / Resume** | `pause_firewall.sh`, `custom.lua`, `custom.htm`, `custom_ctl.sh`, `traffic_stat.sh`, `lang_uninstall.sh` | Chặn `LAN → WAN` theo MAC (`XMIR_DEV_PAUSE`, IPv4+IPv6), bảo vệ phiên quản trị, dò `-w` tự động, `flock -n`, hoàn tác khi lỗi, thử lại nền (`PENDING`/`APPLYING`/`VERIFIED`) + cron dự phòng, dọn sạch khi gỡ panel. |
+
+**Checklist kiểm tra nhanh trên CR8806 thật:**
+1. **Sau cài đặt:** Mở `Custom Panel` qua IPv4/IPv6; xác nhận bảng `LAN Devices`, `Trust`/`Rename`/`Wake`, quét `Wi-Fi Channel Advisor` không làm treo giao diện.
+2. **Chỉ số mạng & Sheets:** Kiểm tra `wan_speed` (đúng 100/1000 Mbps hoặc `down`), `ping_ms`, `clients_band`, và đối chiếu bản sao Sheet sau khi nâng cấp v3 → v4 + `Push Now`.
+3. **Pause / Resume:** Thử Pause 1 máy (không phải máy đang quản trị) → xác nhận mất WAN mới, còn LAN, máy khác bình thường; thử `fw3 reload`, reboot, `Resume` (kể cả khi tắt IPv6 WAN), rồi thử `Uninstall` qua menu.
+4. **Khôi phục khẩn qua SSH (nếu cần):** `/etc/crontabs/patches/custom_ui/pause_firewall.sh uninstall`
+
