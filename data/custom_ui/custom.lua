@@ -385,7 +385,7 @@ local function acquire_wifi_scan_lock(fs)
 	if not stale or not stale.mtime or os.time() - stale.mtime < 60 then return false end
 	-- The advisory lock is released when the request process exits.
 	local nixio = require("nixio")
-	local recovery = nixio.open(WIFI_SCAN_LOCK .. ".recovery", "a")
+	local recovery = nixio.open(WIFI_SCAN_LOCK .. ".recovery", "a", "0600")
 	if not recovery then return false end
 	if not recovery:lock("tlock", 0) then
 		recovery:close()

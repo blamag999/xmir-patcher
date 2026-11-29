@@ -55,10 +55,18 @@ function arraysEqual_(a, b) {
   return true;
 }
 
+let cachedSheetTz_ = null;
+
+function getSheetTimeZone_() {
+  if (!cachedSheetTz_) {
+    cachedSheetTz_ = SpreadsheetApp.getActiveSpreadsheet().getSpreadsheetTimeZone();
+  }
+  return cachedSheetTz_;
+}
+
 function sheetDateText_(value, format) {
   if (Object.prototype.toString.call(value) === '[object Date]') {
-    const tz = SpreadsheetApp.getActiveSpreadsheet().getSpreadsheetTimeZone();
-    return Utilities.formatDate(value, tz, format);
+    return Utilities.formatDate(value, getSheetTimeZone_(), format);
   }
   return value == null ? '' : String(value);
 }
@@ -135,10 +143,11 @@ function readMigrationMetadata_(ss, id) {
   const last = sheet.getLastRow();
   if (last > 1) {
     for (const [day, rx, tx, approximate, needsReview, recompute] of sheet.getRange(2, 1, last - 1, 6).getValues()) {
+      const dayKey = sheetDateText_(day, 'yyyy-MM-dd');
       if (recompute === true) {
-        verifiedDays[day] = true;
+        verifiedDays[dayKey] = true;
       } else {
-        baselines[day] = { rx, tx, approximate, needs_review: needsReview };
+        baselines[dayKey] = { rx, tx, approximate, needs_review: needsReview };
       }
     }
   }
@@ -157,7 +166,7 @@ function loadBaselines_(ss, props) {
 function ensureAndMigrateSheets_() {
   const ss = SpreadsheetApp.getActiveSpreadsheet();
   const props = PropertiesService.getScriptProperties();
-  const tz = Session.getScriptTimeZone();
+  const tz = getSheetTimeZone_();
 
   let daily = ss.getSheetByName(DAILY_SHEET);
   if (!daily) {
@@ -602,7 +611,7 @@ function doPost(e) {
     const props = PropertiesService.getScriptProperties();
     const lastPrunedDate = props.getProperty('LAST_PRUNED_DATE') || '';
     const baselines = loadBaselines_(ss, props);
-    const tz = Session.getScriptTimeZone();
+    const tz = getSheetTimeZone_();
 
     const existingRawIds = new Set();
     const rawLast = raw.getLastRow();
@@ -717,7 +726,7 @@ function pruneOldRawSamples() {
     if (rawLast <= 1) return;
 
     const props = PropertiesService.getScriptProperties();
-    const tz = Session.getScriptTimeZone();
+    const tz = getSheetTimeZone_();
     const cutoffDate = Utilities.formatDate(new Date(Date.now() - RAW_RETENTION_DAYS * 86400 * 1000), tz, 'yyyy-MM-dd');
     let lastPrunedDate = props.getProperty('LAST_PRUNED_DATE') || '';
     const baselines = loadBaselines_(ss, props);
