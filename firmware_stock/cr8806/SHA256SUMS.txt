@@ -1,0 +1,1 @@
+bf7c2b28549892a74eeb8d414049ac567e1d9497f58a7c91803fafbc1b9d9309  firmware_stock/cr8806/miwifi_cr8806_firmware_4622b_6.2.33.bin
