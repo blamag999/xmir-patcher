@@ -209,3 +209,17 @@ Bảng chỉ đọc các nguồn trạng thái sẵn có, không quét chủ đ�
 Chọn giao diện trong **Wi-Fi Channel Advisor** và bấm **Scan Wi-Fi Channels**. Panel chỉ quét sau khi xác nhận, hiển thị kênh hiện tại và gợi ý dựa trên kênh mà driver cho phép, độ rộng kênh và tín hiệu các mạng lân cận. Khi dữ liệu độ rộng thiếu, kết quả được đánh dấu là ước lượng. Với 5 GHz, kênh không DFS được ưu tiên nếu cả nhóm kênh phù hợp đều được phép. Gợi ý không tự đổi cấu hình Wi-Fi.
 
 **Nghiệm thu trên CR8806 thật:** đo mất gói và độ trễ trong lúc quét khi radio đang phục vụ thiết bị, xác nhận các kênh và nhóm kênh hợp lệ theo vùng, rồi thử quét thất bại để kiểm tra thông báo và khả năng quét lại.
+
+## 10. Dashboard mạng và nâng cấp RawSamples v4
+
+Khi bật Google Sheets Sync, router lấy mẫu mỗi 5 phút và giữ lịch gửi lô 30 phút. Bản dashboard có thêm tốc độ liên kết WAN, ping và số thiết bị theo kiểu kết nối. Dữ liệu lịch sử Cloud vẫn được xếp hàng trong RAM trước khi gửi.
+
+| Trường | Nguồn và cách đọc |
+| --- | --- |
+| `wan_speed` | `ethtool` trên giao diện Ethernet của WAN tĩnh trong cấu hình, kể cả WAN PPPoE chạy bên trên. Hiện Mbps khi driver báo tốc độ, **Down** khi báo mất link và **Unknown** nếu không xác định được thiết bị hoặc tốc độ. WAN chuyển cổng động cần xác minh ánh xạ cổng riêng trên router. |
+| `ping_ms` | Thử một gói tới `1.1.1.1`, rồi `94.140.14.14` nếu lượt đầu thất bại. Khi thiếu kết quả, biểu đồ chừa khoảng trống. |
+| `clients_band` | Đếm theo MAC từ danh sách liên kết Wi-Fi và láng giềng LAN. Mục có dây cần đối chiếu bảng bridge với cổng Ethernet LAN cấu hình. MAC có bằng chứng mâu thuẫn hoặc chưa xác minh được kiểu kết nối được tính vào **Unknown**. |
+
+Cập nhật cả `Code.gs` và `Dashboard.html` trong bản triển khai Apps Script. Sheet v4 thêm ba cột cuối vào `RawSamples`. Khi chuyển từ v3, tab cũ được giữ làm backup, còn các trường gốc, `post_mig`, baseline, mốc dọn và `UnverifiedSamples` được giữ. Router cũ vẫn gửi được vào Sheet v4 với ba trường mới để trống. Hàng đợi 15 cột được bổ sung ba trường trống mà giữ nguyên ID và số byte. Dòng gộp chỉ dùng cho tổng lưu lượng.
+
+**Nghiệm thu trên CR8806 thật:** đối chiếu Mbps với một đầu cắm 100 Mbps và một đầu cắm 1 Gbps, kiểm tra mất link, thử ping hết thời gian chờ, rồi đối chiếu phân loại một máy có dây và hai thiết bị ở hai băng tần Wi-Fi. Trên bản sao Google Sheet, đối chiếu tổng UP/DOWN và cờ baseline trước và sau nâng cấp, rồi gửi lại một lô cũ.

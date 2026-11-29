@@ -1,5 +1,5 @@
 /**
- * Xiaomi CR8806 Cloud Traffic & Status Logger + HTML Dashboard (Schema v3 - 16 cols)
+ * Xiaomi CR8806 Cloud Traffic & Status Logger + HTML Dashboard (Schema v4 - 19 cols)
  * Deploy as Web App: Execute as "Me", Who has access: "Anyone".
  *
  * SECURITY (Fail-Closed):
@@ -17,6 +17,8 @@ const COLLECTOR_GEN_V3 = 3;
 const HEADER_V1 = ['sample_id', 'timestamp', 'iso_time', 'iface', 'rx_bytes', 'tx_bytes', 'cpu', 'ram_pct', 'temp_c', 'uptime', 'clients', 'wan_ip'];
 const HEADER_V2 = ['sample_id', 'boot_id', 'timestamp', 'iso_time', 'day', 'iface', 'rx_bytes', 'tx_bytes', 'cpu', 'ram_pct', 'temp_c', 'uptime', 'clients', 'wan_ip', 'compacted'];
 const HEADER_V3 = ['sample_id', 'boot_id', 'timestamp', 'iso_time', 'day', 'iface', 'rx_bytes', 'tx_bytes', 'cpu', 'ram_pct', 'temp_c', 'uptime', 'clients', 'wan_ip', 'compacted', 'post_mig'];
+
+const HEADER_V4 = HEADER_V3.concat(['wan_speed', 'ping_ms', 'clients_band']);
 
 function jsonOut_(obj) {
   return ContentService.createTextOutput(JSON.stringify(obj))
@@ -125,7 +127,7 @@ function loadBaselines_(ss, props) {
 }
 
 /**
- * Ensures all tabs exist and completes/initiates 2-phase schema migration (v1 12-col or v2 15-col -> v3 16-col).
+ * Ensures all tabs exist and completes/initiates 2-phase schema migration (v1, v2 or v3 -> v4).
  * Always called inside LockService.getScriptLock().
  */
 function ensureAndMigrateSheets_() {
@@ -167,34 +169,35 @@ function ensureAndMigrateSheets_() {
   let raw = ss.getSheetByName(RAW_SHEET);
   if (!raw) {
     raw = ss.insertSheet(RAW_SHEET);
-    raw.appendRow(HEADER_V3);
+    raw.appendRow(HEADER_V4);
     SpreadsheetApp.flush();
     return { ss, raw, daily, monthly, unverified };
   }
 
   const lastCol = raw.getLastColumn();
   if (lastCol === 0) {
-    raw.appendRow(HEADER_V3);
+    raw.appendRow(HEADER_V4);
     SpreadsheetApp.flush();
     return { ss, raw, daily, monthly, unverified };
   }
 
   const header = raw.getRange(1, 1, 1, lastCol).getValues()[0];
-  if (arraysEqual_(header, HEADER_V3)) {
+  if (arraysEqual_(header, HEADER_V4)) {
     return { ss, raw, daily, monthly, unverified };
   }
 
   let srcVersion = 0;
   if (arraysEqual_(header, HEADER_V1)) srcVersion = 1;
   else if (arraysEqual_(header, HEADER_V2)) srcVersion = 2;
+  else if (arraysEqual_(header, HEADER_V3)) srcVersion = 3;
   else {
     throw new Error('schema_mismatch: unrecognized RawSamples header (' + header.join(',') + ')');
   }
 
-  // Two-phase migration from v1 (12 cols) or v2 (15 cols) -> v3 (16 cols)
+  // Two-phase migration from v1, v2 or v3 to v4
   const migrationTs = Math.floor(Date.now() / 1000);
   const backupName = 'RawSamples_v' + srcVersion + '_backup_' + migrationTs;
-  const tmpName = 'RawSamples_v3_tmp_' + migrationTs;
+  const tmpName = 'RawSamples_v4_tmp_' + migrationTs;
   const tmpSheet = ss.insertSheet(tmpName);
 
   const stateObj = {
@@ -207,7 +210,7 @@ function ensureAndMigrateSheets_() {
   };
   props.setProperty('MIGRATION_STATE', JSON.stringify(stateObj));
 
-  tmpSheet.appendRow(HEADER_V3);
+  tmpSheet.appendRow(HEADER_V4);
 
   const srcLastRow = raw.getLastRow();
   let srcIds = new Set();
@@ -219,6 +222,11 @@ function ensureAndMigrateSheets_() {
     const rows = raw.getRange(2, 1, srcLastRow - 1, lastCol).getValues();
     for (let i = 0; i < rows.length; i++) {
       const r = rows[i];
+      if (srcVersion === 3) {
+        // Preserve every v3 cell, including post_mig and already-finalized samples.
+        convertedRows.push(r.concat(['', '', '']));
+        continue;
+      }
       let sid, bid, ts, iso, dayKey, iface, rx, tx, cpu, ram, temp, up, cli, wip, cmp;
       if (srcVersion === 1) {
         sid = String(r[0] || '');
@@ -262,13 +270,13 @@ function ensureAndMigrateSheets_() {
       rawDayTotals[dayKey].tx += tx;
 
       // post_mig = 0 marks pre-migration rows
-      convertedRows.push([sid, bid, ts, iso, dayKey, iface, rx, tx, cpu, ram, temp, up, cli, wip, cmp, 0]);
+      convertedRows.push([sid, bid, ts, iso, dayKey, iface, rx, tx, cpu, ram, temp, up, cli, wip, cmp, 0, '', '', '']);
     }
   }
 
   if (convertedRows.length > 0) {
     ensureRowCapacity_(tmpSheet, convertedRows.length + 1);
-    tmpSheet.getRange(2, 1, convertedRows.length, 16).setValues(convertedRows);
+    tmpSheet.getRange(2, 1, convertedRows.length, HEADER_V4.length).setValues(convertedRows);
   }
   SpreadsheetApp.flush();
 
@@ -277,6 +285,20 @@ function ensureAndMigrateSheets_() {
   if (verifyLastRow - 1 !== convertedRows.length) {
     throw new Error('migration_verify_failed: row count mismatch');
   }
+  if (srcVersion === 3) {
+    if (convertedRows.length) {
+      const copied = tmpSheet.getRange(2, 1, convertedRows.length, HEADER_V4.length).getValues();
+      if (copied.some((row, i) => !arraysEqual_(row, convertedRows[i]))) {
+        throw new Error('migration_verify_failed: v3 rows changed during copy');
+      }
+    }
+    stateObj.phase = 'ready_to_swap';
+    stateObj.preserve_metadata = true;
+    props.setProperty('MIGRATION_STATE', JSON.stringify(stateObj));
+    completeMigrationSwap_(ss, props, stateObj);
+    return { ss, raw: tmpSheet, daily, monthly, unverified };
+  }
+
   if (convertedRows.length > 0) {
     const vData = tmpSheet.getRange(2, 1, convertedRows.length, 8).getValues();
     let vRx = 0, vTx = 0;
@@ -373,9 +395,10 @@ function completeMigrationSwap_(ss, props, migState, dailySheet, monthlySheet) {
   const tmpSheet = findSheetById_(ss, migState.tmp_id);
 
   if (!srcSheet || !tmpSheet) throw new Error('migration_swap_failed: source or target sheet missing');
-  const { baselines, verifiedDays } = migState.metadata_id
+
+  const metadata = migState.preserve_metadata ? null : (migState.metadata_id
     ? readMigrationMetadata_(ss, migState.metadata_id)
-    : { baselines: migState.pending_baselines || {}, verifiedDays: migState.pending_verified_days || {} };
+    : { baselines: migState.pending_baselines || {}, verifiedDays: migState.pending_verified_days || {} });
 
   if (srcSheet.getName() === RAW_SHEET) {
     srcSheet.setName(migState.backup_name);
@@ -388,6 +411,13 @@ function completeMigrationSwap_(ss, props, migState, dailySheet, monthlySheet) {
     throw new Error('migration_swap_failed: target RawSamples missing');
   }
 
+  if (migState.preserve_metadata) {
+    SpreadsheetApp.flush();
+    props.deleteProperty('MIGRATION_STATE');
+    return;
+  }
+
+  const { baselines, verifiedDays } = metadata;
   // Idempotently activate pending configuration AND recompute verified unpruned days BEFORE clearing MIGRATION_STATE
   const lastPruned = migState.pending_last_pruned || '';
   if (migState.metadata_id) {
@@ -509,6 +539,18 @@ function recomputeSummaries_(raw, daily, monthly, affectedDaySet, baselines, las
   appendRows_(monthly, mAppend, 6);
 }
 
+function networkMetrics_(sample) {
+  if (Number(sample.compacted)) return ['', '', ''];
+  const link = String(sample.wan_speed ?? '');
+  const ping = String(sample.ping_ms ?? '');
+  const band = String(sample.clients_band ?? '');
+  return [
+    link === 'down' ? link : (/^[1-9]\d{0,5}$/.test(link) ? Number(link) : ''),
+    /^\d{1,5}(?:\.\d{1,3})?$/.test(ping) ? Number(ping) : '',
+    /^\d{1,5}(?:\/\d{1,5}){3}$/.test(band) ? band : ''
+  ];
+}
+
 function doPost(e) {
   const tok = validateTokens_();
   if (!tok.ok) return jsonOut_({ ok: false, err: tok.err });
@@ -606,12 +648,12 @@ function doPost(e) {
         sid, String(s.boot_id || ''), ts, iso, dayKey, String(s.iface || ''),
         rx, tx, Number(s.cpu) || 0, Number(s.ram_pct) || 0, String(s.temp_c || ''),
         Number(s.uptime) || 0, Number(s.clients) || 0, String(s.wan_ip || ''),
-        Number(s.compacted) ? 1 : 0, 1
+        Number(s.compacted) ? 1 : 0, 1, ...networkMetrics_(s)
       ]);
     }
 
     appendRows_(unverified, newUnvRows, 10);
-    appendRows_(raw, newRawRows, 16);
+    appendRows_(raw, newRawRows, HEADER_V4.length);
 
     recomputeSummaries_(raw, daily, monthly, affectedDays, baselines, lastPrunedDate);
     SpreadsheetApp.flush();
@@ -745,7 +787,7 @@ function getDashboardData_() {
   const rawLast = raw.getLastRow();
   if (rawLast > 1) {
     const start = Math.max(2, rawLast - 95);
-    const rows = raw.getRange(start, 1, rawLast - start + 1, 16).getValues();
+    const rows = raw.getRange(start, 1, rawLast - start + 1, HEADER_V4.length).getValues();
     for (let i = 0; i < rows.length; i++) {
       const r = rows[i];
       rawTrend.push({
@@ -760,7 +802,10 @@ function getDashboardData_() {
         uptime: Number(r[11]) || 0,
         clients: Number(r[12]) || 0,
         wan_ip: String(r[13] || ''),
-        compacted: Number(r[14]) || 0
+        compacted: Number(r[14]) || 0,
+        wan_speed: r[16] === 'down' ? 'down' : (Number(r[16]) || null),
+        ping_ms: r[17] === '' ? null : Number(r[17]),
+        clients_band: String(r[18] || '')
       });
     }
     rawTrend.sort(function(a, b) { return a.ts - b.ts; });
@@ -781,7 +826,10 @@ function getDashboardData_() {
       temp_c: String(lastHw.temp),
       uptime: lastHw.uptime,
       clients: lastHw.clients,
-      wan_ip: lastHw.wan_ip
+      wan_ip: lastHw.wan_ip,
+      wan_speed: lastHw.wan_speed,
+      ping_ms: lastHw.ping_ms,
+      clients_band: lastHw.clients_band
     };
   }
 

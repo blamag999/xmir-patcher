@@ -114,8 +114,91 @@ sample_hw_metrics() {
 	printf '%s|%s|%s|%s|%s|%s' "${cpu_est:-0}" "${ram_pct:-0}" "${temp_c:-0}" "${uptime_s:-0}" "${clients:-0}" "${wan_ip:-N/A}"
 }
 
-# Row format (15 fields):
-#   1:sid | 2:boot_id | 3:day | 4:ts | 5:rx | 6:tx | 7:cpu | 8:ram | 9:temp | 10:uptime | 11:clients | 12:wan_ip | 13:iface | 14:compacted | 15:gen
+wan_link_speed() {
+	local dev info speed
+	# On the stock layout network.wan.ifname identifies the Ethernet device
+	# underneath PPPoE. Dynamic WAN needs a verified switch-port mapping.
+	[ "$(uci -q get network.dyn_wan.enable)" != 1 ] || return 0
+	dev=$(uci -q get network.wan.ifname)
+	case "$dev" in eth[0-9]*) ;; *) return 0 ;; esac
+	case "$dev" in *[!A-Za-z0-9]*) return 0 ;; esac
+	info=$(timeout 3 ethtool "$dev" 2>/dev/null) || return 0
+	case "$info" in
+		*"Link detected: no"*) printf 'down'; return ;;
+		*"Link detected: yes"*) ;;
+		*) return ;;
+	esac
+	speed=$(printf '%s\n' "$info" | awk '/^[[:space:]]*Speed:[[:space:]]*[0-9]+Mb\/s[[:space:]]*$/ { gsub(/[^0-9]/, ""); print; exit }')
+	case "$speed" in ''|0|*[!0-9]*) ;; *) printf '%s' "$speed" ;; esac
+}
+
+sample_ping_ms() {
+	local target result
+	for target in 1.1.1.1 94.140.14.14; do
+		result=$(timeout 3 ping -c 1 -W 2 "$target" 2>/dev/null) || continue
+		result=$(printf '%s\n' "$result" | awk 'match($0,/time[=<][0-9]+(\.[0-9]+)?/) { print substr($0,RSTART+5,RLENGTH-5); exit }')
+		[ -n "$result" ] || continue
+		printf '%s' "$result"
+		return
+	done
+}
+
+sample_clients_band() {
+	local lan radios neighbours fdb wired
+	lan=$(ubus call network.interface.lan status 2>/dev/null | awk -F'"' '/"l3_device":/{print $4; exit}')
+	case "$lan" in ''|-*|*[!A-Za-z0-9_.-]*) return 0 ;; esac
+	radios=$(timeout 3 iwinfo 2>/dev/null)
+	neighbours=$(ip neigh show dev "$lan" 2>/dev/null)
+	fdb=$(brctl showmacs "$lan" 2>/dev/null)
+	wired=$(uci -q get network.lan.ifname)
+	[ -n "$radios$neighbours$fdb" ] || return 0
+	{
+		printf '%s\n' "$radios" | awk '
+			/^[^[:space:]]+[[:space:]]+ESSID:/ { dev=$1 }
+			dev != "" && match($0,/\([25]\.[0-9]+ GHz\)/) {
+				print dev, substr($0,RSTART+1,1); dev=""
+			}
+		' | while read -r radio band; do
+			case "$radio" in ''|-*|*[!A-Za-z0-9_.-]*) continue ;; esac
+			timeout 3 iwinfo "$radio" assoclist 2>/dev/null | awk -v b="$band" 'NF && length($1)==17 { print "wifi", b, $1 }'
+		done
+		for dev in $wired; do
+			case "$dev" in eth[0-9]*) ;; *) continue ;; esac
+			case "$dev" in *[!A-Za-z0-9_.-]*) continue ;; esac
+			local port=""
+			read -r port 2>/dev/null < "/sys/class/net/$lan/brif/$dev/port_no" || continue
+			case "$port" in 0x*) ;; *) continue ;; esac
+			case "$port" in 0x|*[!0-9a-fA-Fx]*) continue ;; esac
+			printf 'wired %s\n' "$((port))"
+		done
+		printf '%s\n' "$fdb" | awk 'NF && $1 ~ /^[0-9]+$/ && $3=="no" {print "fdb", $1, $2}'
+		printf '%s\n' "$neighbours" | awk '$NF == "REACHABLE" { for(i=1;i<NF;i++) if($i=="lladdr") print "seen", $(i+1) }'
+	} | awk '
+		function mac(s) {
+			return length(s)==17 && s ~ /^[0-9A-Fa-f:]+$/ && s != "00:00:00:00:00:00"
+		}
+		$1=="wifi" && mac($3) {
+			m=tolower($3); seen[m]=1
+			if ($2==2) band2[m]=1
+			if ($2==5) band5[m]=1
+		}
+		$1=="wired" { port[$2]=1 }
+		$1=="fdb" && mac($3) && port[$2] { wired[tolower($3)]=1 }
+		$1=="seen" && mac($2) {seen[tolower($2)]=1}
+		END {
+			for (m in seen) {
+				if (band2[m] && band5[m]) unknown++
+				else if (band2[m]) two++
+				else if (band5[m]) five++
+				else if (wired[m]) lan++
+				else unknown++
+			}
+			printf "%d/%d/%d/%d", two, five, lan, unknown
+		}'
+}
+
+# Row format (18 fields):
+#   1:sid | 2:boot_id | 3:day | 4:ts | 5:rx | 6:tx | 7:cpu | 8:ram | 9:temp | 10:uptime | 11:clients | 12:wan_ip | 13:iface | 14:compacted | 15:gen | 16:wan_speed | 17:ping_ms | 18:clients_band
 COLLECTOR_GEN=3
 
 epoch_to_day() {
@@ -134,7 +217,7 @@ epoch_to_day() {
 normalize_queue_locked() {
 	local file="$1"
 	[ -s "$file" ] || return 0
-	if awk -F'|' 'NF != 15 { exit 1 }' "$file"; then
+	if awk -F'|' 'NF != 18 { exit 1 }' "$file"; then
 		return 0
 	fi
 	if (
@@ -146,16 +229,17 @@ EOF
 				11)
 					case "$f2" in ''|*[!0-9]*) exit 1 ;; esac
 					day=$(epoch_to_day "$f2") || exit 1
-					printf '%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|0|0\n' \
+					printf '%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|0|0|||\n' \
 						"$id" "${id%%_*}" "$day" "$f2" "$f4" "$f5" "$f6" "$f7" "$f8" "$f9" "$f10" "$f11" "$f3" || exit 1
 					;;
 				13)
 					# A previous compactor omitted iface and put its flag in column 13.
 					case "$id:$f13" in cmp_*:1) ;; *) exit 1 ;; esac
-					printf '%s||1|0\n' "${row%|*}" || exit 1
+					printf '%s||1|0|||\n' "${row%|*}" || exit 1
 					;;
-				14) printf '%s|0\n' "$row" || exit 1 ;;
-				15) printf '%s\n' "$row" || exit 1 ;;
+				14) printf '%s|0|||\n' "$row" || exit 1 ;;
+				15) printf '%s|||\n' "$row" || exit 1 ;;
+				18) printf '%s\n' "$row" || exit 1 ;;
 				*) exit 1 ;;
 			esac
 		done < "$file"
@@ -197,7 +281,7 @@ compact_queue_locked() {
 		for (k in rx) {
 			d = day_of[k];
 			g = gen_of[k];
-			printf "cmp_%s_g%s_%s|%s|%s|%s|%.0f|%.0f|%s|%s|1|%s\n", d, g, last_ts[k], last_bid[k], d, last_ts[k], rx[k], tx[k], last_hw[k], last_if[k], g;
+			printf "cmp_%s_g%s_%s|%s|%s|%s|%.0f|%.0f|%s|%s|1|%s|||\n", d, g, last_ts[k], last_bid[k], d, last_ts[k], rx[k], tx[k], last_hw[k], last_if[k], g;
 		}
 	}' "${QUEUE_FILE}.old" | sort -t'|' -k3,3 -k15,15n > "${QUEUE_FILE}.cmp"
 
@@ -212,9 +296,11 @@ queue_gsheet_sample() {
 	local bid=$(get_boot_id)
 	local sid="${bid}_${now_ts}"
 	local hw=$(sample_hw_metrics)
-	# 15 fields: sid|boot_id|day|ts|rx|tx|cpu|ram|temp|uptime|clients|wan_ip|iface|compacted|gen
+	local speed=$(wan_link_speed)
+	local ping_ms=$(sample_ping_ms)
+	local clients_band=$(sample_clients_band)
 	acquire_q_lock || return 1
-	printf '%s|%s|%s|%s|%s|%s|%s|%s|0|%s\n' "$sid" "$bid" "$day" "$now_ts" "$drx" "$dtx" "$hw" "$iface" "$COLLECTOR_GEN" >> "$QUEUE_FILE"
+	printf '%s|%s|%s|%s|%s|%s|%s|%s|0|%s|%s|%s|%s\n' "$sid" "$bid" "$day" "$now_ts" "$drx" "$dtx" "$hw" "$iface" "$COLLECTOR_GEN" "$speed" "$ping_ms" "$clients_band" >> "$QUEUE_FILE"
 	compact_queue_locked
 	release_q_lock
 }
@@ -281,11 +367,11 @@ do_push_gsheet() {
 	local sec_esc=$(printf '%s' "$secret" | sed -e 's/\\/\\\\/g' -e 's/"/\\"/g')
 	printf '{"secret":"%s","samples":[' "$sec_esc" > "$payload_file"
 	local first=1
-	while IFS='|' read -r sid bid day ts drx dtx cpu ram temp up cli wip iface cmp gen; do
+	while IFS='|' read -r sid bid day ts drx dtx cpu ram temp up cli wip iface cmp gen wan_speed ping_ms clients_band; do
 		[ -z "$sid" ] && continue
 		[ "$first" = "0" ] && printf ',' >> "$payload_file"
-		printf '{"id":"%s","boot_id":"%s","ts":%s,"iface":"%s","rx":%s,"tx":%s,"cpu":%s,"ram_pct":%s,"temp_c":"%s","uptime":%s,"clients":%s,"wan_ip":"%s","compacted":%s,"gen":%s}' \
-			"$sid" "$bid" "${ts:-0}" "$iface" "${drx:-0}" "${dtx:-0}" "${cpu:-0}" "${ram:-0}" "${temp:-0}" "${up:-0}" "${cli:-0}" "${wip:-N/A}" "${cmp:-0}" "${gen:-0}" >> "$payload_file"
+		printf '{"id":"%s","boot_id":"%s","ts":%s,"iface":"%s","rx":%s,"tx":%s,"cpu":%s,"ram_pct":%s,"temp_c":"%s","uptime":%s,"clients":%s,"wan_ip":"%s","compacted":%s,"gen":%s,"wan_speed":"%s","ping_ms":"%s","clients_band":"%s"}' \
+			"$sid" "$bid" "${ts:-0}" "$iface" "${drx:-0}" "${dtx:-0}" "${cpu:-0}" "${ram:-0}" "${temp:-0}" "${up:-0}" "${cli:-0}" "${wip:-N/A}" "${cmp:-0}" "${gen:-0}" "$wan_speed" "$ping_ms" "$clients_band" >> "$payload_file"
 		first=0
 	done < "$INFLIGHT_FILE"
 	printf ']}' >> "$payload_file"
