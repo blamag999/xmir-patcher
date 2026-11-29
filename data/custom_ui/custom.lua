@@ -69,7 +69,7 @@ end
 local DEVICE_DIR = "/data/xmir_custom"
 local ALIASES_FILE = DEVICE_DIR .. "/aliases.conf"
 local TRUSTED_FILE = DEVICE_DIR .. "/trusted_macs.conf"
-local DEVICE_LOCK = "/tmp/xmir-device-settings.lock"
+local DEVICE_LOCK = "/tmp/xmir-device-settings.flock"
 local OUI_ARCHIVE = "/usr/share/xiaoqiang/oui.tar.gz"
 local OUI_CACHE = "/tmp/xmir-device-oui"
 
@@ -147,6 +147,14 @@ local function management_mac(http, sys)
 	return found
 end
 
+local function monotonic_seconds()
+	local file = io.open("/proc/uptime", "r")
+	if not file then return nil end
+	local line = file:read("*l") or ""
+	file:close()
+	return tonumber(line:match("^%S+"))
+end
+
 local function lan_devices(sys, fs)
 	local devices = {}
 	local function lookup(mac)
@@ -189,13 +197,27 @@ local function lan_devices(sys, fs)
 		end
 	end
 
-	-- Mark stations currently associated to Wi-Fi interfaces bridged into LAN
-	if fs and fs.dir then
-		local iter = fs.dir("/sys/class/net/" .. lan .. "/brif")
-		if iter then
-			for port in iter do
-				if port:match("^[A-Za-z0-9._%-]+$") then
-					local assoc = sys.exec("iwinfo " .. shell_quote(port) .. " assoclist 2>/dev/null") or ""
+	-- Spend at most four seconds discovering and querying bridged radios.
+	local started = monotonic_seconds()
+	local iter = started and fs and fs.dir and fs.dir("/sys/class/net/" .. lan .. "/brif")
+	if iter then
+		local function wifi_command(command)
+			local now = monotonic_seconds()
+			local seconds = now and math.min(2, math.floor(started + 4 - now)) or 0
+			if seconds < 1 then return nil end
+			return sys.exec("timeout -t " .. seconds .. " " .. command .. " 2>/dev/null") or ""
+		end
+		local radios = {}
+		for line in (wifi_command("iwinfo") or ""):gmatch("[^\r\n]+") do
+			local iface = line:match("^([%w_.%-]+)%s+ESSID:")
+			if iface then radios[iface] = true end
+		end
+		for port in iter do
+			if port:match("^[A-Za-z0-9_][A-Za-z0-9._%-]*$") then
+				local netpath = "/sys/class/net/" .. port
+				if radios[port] or fs.stat(netpath .. "/wireless") or fs.stat(netpath .. "/phy80211") then
+					local assoc = wifi_command("iwinfo " .. shell_quote(port) .. " assoclist")
+					if not assoc then break end
 					for line in assoc:gmatch("[^\r\n]+") do
 						local mac = line:match("^(%x%x:%x%x:%x%x:%x%x:%x%x:%x%x)%s")
 						if mac then
@@ -308,7 +330,10 @@ local function update_device_settings(http, sys, fs, action)
 		end
 	end
 
-	if not fs.mkdir(DEVICE_LOCK, "0700") then
+	local lock = require("nixio").open(DEVICE_LOCK, "a", "0600")
+	if not lock then return { ok = false, err = "Cannot open device settings lock" } end
+	if not lock:lock("tlock", 0) then
+		lock:close()
 		return { ok = false, err = "Device settings are busy. Try again." }
 	end
 	local ok, result = pcall(function()
@@ -332,7 +357,7 @@ local function update_device_settings(http, sys, fs, action)
 		end
 		return { ok = true }
 	end)
-	fs.rmdir(DEVICE_LOCK)
+	lock:close()
 	if not ok then return { ok = false, err = "Cannot update device settings" } end
 	return result
 end

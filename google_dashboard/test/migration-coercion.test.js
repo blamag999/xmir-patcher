@@ -144,3 +144,13 @@ test('month-end retries repair the stored day and keep the legacy aggregation ti
   const emptyProps = { getProperty: key => props.get(key), setProperty: (key, value) => props.set(key, value) };
   assert.equal(fixture.getTrafficTimeZone_(empty, emptyProps), 'Asia/Ho_Chi_Minh');
 });
+
+test('Dashboard serializes text without closing its containing script', () => {
+  const text = ['</script>', '<img src=x onerror=alert(1)>', '&\u2028\u2029'].join('');
+  const serialized = context.serializeDashboardData_({ iface: text });
+  assert.doesNotMatch(serialized, /[<>&\u2028\u2029]/);
+  assert.deepEqual(JSON.parse(serialized), { iface: text });
+  const dashboard = fs.readFileSync(path.join(__dirname, '..', 'Dashboard.html'), 'utf8');
+  assert.match(dashboard, /insertCell\(\)\.textContent = m\.month/);
+  assert.doesNotMatch(dashboard, /\.innerHTML\s*=/);
+});

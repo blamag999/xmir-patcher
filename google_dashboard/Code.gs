@@ -805,6 +805,11 @@ function pruneOldRawSamples() {
   }
 }
 
+function serializeDashboardData_(data) {
+  return JSON.stringify(data).replace(/[<>&\u2028\u2029]/g, char =>
+    '\\u' + char.charCodeAt(0).toString(16).padStart(4, '0'));
+}
+
 function doGet(e) {
   const tok = validateTokens_();
   if (!tok.ok) {
@@ -830,7 +835,7 @@ function doGet(e) {
     return jsonOut_(data);
   }
   const tpl = HtmlService.createTemplateFromFile('Dashboard');
-  tpl.initialData = JSON.stringify(data);
+  tpl.initialData = serializeDashboardData_(data);
   return tpl.evaluate()
     .setTitle('Xiaomi CR8806 Cloud Dashboard')
     .setXFrameOptionsMode(HtmlService.XFrameOptionsMode.ALLOWALL);

@@ -4,7 +4,7 @@
 # - Cloud Sync mode: ZERO NAND writes (Save/Reset never touch FLASH_DB)
 #   * Split-phase locking: snapshot batch under lock -> HTTPS outside lock -> ack-only delete under lock
 #   * In-flight batch IDs are never mutated or compacted until server confirms acked_ids/late_ids
-#   * Queue compaction compacts ONLY unsent queued samples by day when > 576 rows
+#   * Queue compaction compacts ONLY unsent queued samples by UTC quarter-hour when > 576 rows
 
 DATA_DIR="/data/xmir_custom"
 FLASH_DB="$DATA_DIR/traffic.db"
@@ -273,43 +273,60 @@ EOF
 	return 1
 }
 
-# Compact ONLY unsent rows in QUEUE_FILE (never touching INFLIGHT_FILE) by day+gen when > 576 rows
+# Compact only unsent rows by UTC quarter-hour and collector generation.
 compact_queue_locked() {
 	[ -f "$QUEUE_FILE" ] || return 0
-	local qlen=$(wc -l < "$QUEUE_FILE" 2>/dev/null || echo 0)
-	[ "${qlen:-0}" -le 576 ] && return 0
+	local qlen
+	qlen=$(wc -l < "$QUEUE_FILE") || return 1
+	[ "$qlen" -gt 576 ] || return 0
 	normalize_queue_locked "$QUEUE_FILE" || return 1
 
-	local keep=480
-	local excess=$((qlen - keep))
-	head -n "$excess" "$QUEUE_FILE" > "${QUEUE_FILE}.old"
-	tail -n "$keep" "$QUEUE_FILE" > "${QUEUE_FILE}.new"
+	local keep=480 excess=$((qlen - 480)) result=0
+	if ! (
+		head -n "$excess" "$QUEUE_FILE" > "${QUEUE_FILE}.old" &&
+		tail -n "$keep" "$QUEUE_FILE" > "${QUEUE_FILE}.new" || exit 1
 
-	awk -F'|' -v def_gen="$COLLECTOR_GEN" '
-	BEGIN { OFS="|" }
-	NF >= 14 {
-		g = (NF >= 15 && $15 != "") ? $15 : 0;
-		k = $3 SUBSEP g;
-		day_of[k] = $3;
-		gen_of[k] = g;
-		rx[k] += $5;
-		tx[k] += $6;
-		last_bid[k] = $2;
-		last_ts[k] = $4;
-		last_hw[k] = $7 "|" $8 "|" $9 "|" $10 "|" $11 "|" $12;
-		last_if[k] = $13;
-	}
-	END {
-		for (k in rx) {
-			d = day_of[k];
-			g = gen_of[k];
-			printf "cmp_%s_g%s_%s|%s|%s|%s|%.0f|%.0f|%s|%s|1|%s|||\n", d, g, last_ts[k], last_bid[k], d, last_ts[k], rx[k], tx[k], last_hw[k], last_if[k], g;
+		awk -F'|' '
+		NF != 18 || $4 !~ /^[0-9]+$/ { bad=1; exit }
+		{
+			g = $15 == "" ? 0 : $15
+			bucket = int($4 / 900)
+			k = bucket SUBSEP g
+			rx[k] += $5
+			tx[k] += $6
+			if (!(k in ts) || $4+0 >= ts[k]) {
+				ts[k] = $4+0
+				boot[k] = $2
+				day[k] = $3
+				hw[k] = $7 "|" $8 "|" $9 "|" $10 "|" $11 "|" $12
+				iface[k] = $13
+				gen[k] = g
+			}
 		}
-	}' "${QUEUE_FILE}.old" | sort -t'|' -k3,3 -k15,15n > "${QUEUE_FILE}.cmp"
+		END {
+			if (bad) exit 1
+			for (k in ts)
+				printf "cmp_q15_%.0f_g%s_%.0f|%s|%s|%.0f|%.0f|%.0f|%s|%s|1|%s|||\n", int(ts[k]/900), gen[k], ts[k], boot[k], day[k], ts[k], rx[k], tx[k], hw[k], iface[k], gen[k]
+		}' "${QUEUE_FILE}.old" > "${QUEUE_FILE}.compact" || exit 1
 
-	cat "${QUEUE_FILE}.cmp" "${QUEUE_FILE}.new" > "${QUEUE_FILE}.tmp" &&
-		mv -f "${QUEUE_FILE}.tmp" "$QUEUE_FILE"
-	rm -f "${QUEUE_FILE}.old" "${QUEUE_FILE}.new" "${QUEUE_FILE}.cmp"
+		LC_ALL=C sort -t'|' -k4,4n "${QUEUE_FILE}.compact" "${QUEUE_FILE}.new" > "${QUEUE_FILE}.sorted" || exit 1
+		local remaining dropped warning
+		remaining=$(wc -l < "${QUEUE_FILE}.sorted") || exit 1
+		dropped=$((remaining - 576))
+		if [ "$dropped" -gt 0 ]; then
+			warning=$(awk -F'|' -v n="$dropped" 'NR<=n {rx+=$5; tx+=$6} END {
+				printf "Dropped %d unsent queue rows (including rollups): DOWN %.0f bytes, UP %.0f bytes", n, rx, tx
+			}' "${QUEUE_FILE}.sorted") || exit 1
+			tail -n 576 "${QUEUE_FILE}.sorted" > "${QUEUE_FILE}.tmp" &&
+				mv -f "${QUEUE_FILE}.tmp" "$QUEUE_FILE" || exit 1
+			printf '%s\n' "$warning" > "${GSHEET_LOG}.dropped"
+			logger -t xmir-traffic "$warning"
+		else
+			mv -f "${QUEUE_FILE}.sorted" "$QUEUE_FILE" || exit 1
+		fi
+	); then result=1; fi
+	rm -f "${QUEUE_FILE}.old" "${QUEUE_FILE}.new" "${QUEUE_FILE}.compact" "${QUEUE_FILE}.sorted" "${QUEUE_FILE}.tmp"
+	return "$result"
 }
 
 queue_gsheet_sample() {

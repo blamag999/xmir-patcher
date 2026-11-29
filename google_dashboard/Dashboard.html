@@ -133,12 +133,18 @@
         var curM = mList[mList.length - 1];
         document.getElementById('kpi-month').textContent = curM.total_gb.toFixed(2) + ' GB';
         document.getElementById('kpi-month-sub').textContent = curM.month + ' · ↓ ' + curM.rx_gb.toFixed(2) + ' GB · ↑ ' + curM.tx_gb.toFixed(2) + ' GB';
-        var html = '';
+        var tbody = document.getElementById('tbl-monthly');
+        tbody.textContent = '';
         for (var i = mList.length - 1; i >= 0; i--) {
           var m = mList[i];
-          html += '<tr><td>' + m.month + '</td><td>' + m.rx_gb.toFixed(2) + ' GB</td><td>' + m.tx_gb.toFixed(2) + ' GB</td><td><strong>' + m.total_gb.toFixed(2) + ' GB</strong></td></tr>';
+          var row = tbody.insertRow();
+          row.insertCell().textContent = m.month;
+          row.insertCell().textContent = m.rx_gb.toFixed(2) + ' GB';
+          row.insertCell().textContent = m.tx_gb.toFixed(2) + ' GB';
+          var total = document.createElement('strong');
+          total.textContent = m.total_gb.toFixed(2) + ' GB';
+          row.insertCell().appendChild(total);
         }
-        document.getElementById('tbl-monthly').innerHTML = html;
       }
 
       var dList = DATA.dailyList || [];

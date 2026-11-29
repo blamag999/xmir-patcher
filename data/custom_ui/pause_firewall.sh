@@ -256,6 +256,7 @@ update_policy() {
 		return 1
 	fi
 
+	: > "$APPLYING" || { error 'Cannot record pause transaction'; return 1; }
 	rm -f "$VERIFIED"
 	if apply_policy "$pending" > "$work/apply.log" 2>&1 &&
 	   { [ ! -s "$pending" ] || register_include > "$work/apply.log" 2>&1; }; then
