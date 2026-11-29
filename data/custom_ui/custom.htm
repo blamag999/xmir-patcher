@@ -370,6 +370,7 @@ local ver = require("xiaoqiang.XQVersion").webVersion
             data: params,
             dataType: 'json',
             timeout: 25000,
+            global: false, // Bypass stock g.js.htm ajaxSend hook which crashes on URLs without '/api/'
             success: function(res) { cb(null, res); },
             error: function() { cb('Request failed'); }
         });
@@ -488,6 +489,7 @@ local ver = require("xiaoqiang.XQVersion").webVersion
             url: STOCK_DEVICE_URL,
             dataType: 'json',
             timeout: 5000,
+            global: false,
             success: function(res) {
                 if (!res || res.code !== 0 || !Array.isArray(res.list)) return;
                 stockNames = Object.create(null);
@@ -645,7 +647,7 @@ local ver = require("xiaoqiang.XQVersion").webVersion
                 $(this).prop('checked', feats[k] == 1);
             });
 
-
+            if (!silent) toast('Status refreshed');
         });
     }
 
