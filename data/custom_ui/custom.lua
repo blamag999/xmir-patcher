@@ -556,6 +556,208 @@ local function send_wol(mac)
 	return true, "Wake-on-LAN packet sent to " .. mac
 end
 
+local function effective_network(sys)
+	local fs = require("nixio.fs")
+	local uci = require("luci.model.uci").cursor()
+	local sections = {}
+	local function section(title)
+		local rows = {}
+		sections[#sections + 1] = { title = title, rows = rows }
+		return function(label, value)
+			rows[#rows + 1] = { label = label, value = value or "" }
+		end
+	end
+	local function list(value)
+		if type(value) == "table" then return value end
+		if not value then return {} end
+		return { value }
+	end
+	local function read(path)
+		local file = io.open(path, "r")
+		if not file then return "" end
+		local value = file:read("*a")
+		file:close()
+		return value
+	end
+	local function exec(command)
+		return sys.exec(command .. " 2>/dev/null") or ""
+	end
+	local function first(value)
+		return value:match("^([^\r\n]+)")
+	end
+	local function json(command)
+		local ok, result = pcall(require("luci.json").decode, exec(command))
+		return ok and type(result) == "table" and result or {}
+	end
+	local function mark(values, value)
+		for _, item in ipairs(values) do
+			if item == value then return end
+		end
+		values[#values + 1] = value
+	end
+
+	local dns = section("DNS")
+	local resolv, no_resolv, inspected = "/etc/resolv.conf", false, false
+	local servers, explicit, advertised = {}, {}, {}
+	local function dns_options(path)
+		return read_lines(path, function(line)
+			local server = line:match("^%s*server=([^%s/#][^%s]*)")
+			if server then mark(explicit, server) end
+			resolv = line:match("^%s*resolv%-file=(%S+)") or resolv
+			if line:match("^%s*no%-resolv%s*$") then no_resolv = true end
+		end)
+	end
+	local pid = exec("pidof dnsmasq"):match("^%s*(%d+)")
+	local cmdline = pid and read("/proc/" .. pid .. "/cmdline") or ""
+	local config = cmdline:match("%z%-C%z([^%z]+)") or cmdline:match("%z%-%-conf%-file=([^%z]+)")
+	if config then
+		inspected = dns_options(config)
+		local dir = read(config):match("conf%-dir=([^,%s]+)")
+		if dir == "/tmp/dnsmasq.d" and fs.glob then
+			for path in fs.glob(dir .. "/*.conf") do dns_options(path) end
+		end
+	end
+	for _, server in ipairs(explicit) do mark(servers, server) end
+	if inspected and not no_resolv then
+		read_lines(resolv, function(line)
+			local ip = line:match("^%s*nameserver%s+(%S+)")
+			if ip then mark(servers, ip) end
+		end)
+	end
+	local function dns_options_lan(options)
+		for _, option in ipairs(list(options)) do
+			local value = option:match("^6,(.+)") or option:match("^option:dns%-server,(.+)")
+			if value then mark(advertised, value:gsub(",", ", ")) end
+		end
+	end
+	local lan = uci:get_all("dhcp", "lan") or {}
+	dns_options_lan(lan.dhcp_option)
+	dns("Configured WAN DNS source", uci:get("network", "wan", "peerdns") == "0" and "Manual" or "Automatic")
+	dns("dnsmasq upstream candidates", table.concat(servers, ", "))
+	dns("Resolver source", inspected and (no_resolv and "Explicit servers only" or resolv) or nil)
+	dns("LAN DHCPv4 DNS (configured)", #advertised > 0 and table.concat(advertised, ", ") or "Default (router)")
+	dns("LAN IPv6 DNS (configured)", table.concat(list(lan.dns), ", "))
+
+	local wan = section("WAN and IPv6")
+	local state = json("ubus call network.interface.wan status")
+	local state6 = json("ubus call network.interface.wan6 status")
+	local route = first(exec("ip -4 route show default")) or ""
+	local iface = route:match("%f[%w]dev%s+(%S+)") or state.l3_device
+	wan("Connection type", state.proto or uci:get("network", "wan", "proto"))
+	wan("Default interface", iface)
+	wan("IPv4 gateway", route:match("%f[%w]via%s+(%S+)"))
+	local address = (state["ipv4-address"] or {})[1] or {}
+	wan("WAN IPv4", address.address or route:match("%f[%w]src%s+(%S+)"))
+	local linkdev = state.device or iface
+	if type(iface) == "string" and iface:match("^[%w_.-]+$") then
+		wan("MTU", first(read("/sys/class/net/" .. iface .. "/mtu")))
+	else
+		wan("MTU")
+	end
+	local link = type(linkdev) == "string" and linkdev:match("^[%w_.-]+$") and exec("ethtool " .. shell_quote(linkdev)) or ""
+	wan("Physical link speed / duplex", link:match("Link detected:%s*no") and "Link down" or
+		(link:match("Speed:%s*(%S+)") and (link:match("Speed:%s*(%S+)") .. " / " .. (link:match("Duplex:%s*(%S+)") or "?"))))
+	wan("IPv6 default route", first(exec("ip -6 route show default")) or "None")
+	local prefixes = {}
+	for _, item in ipairs(state6["ipv6-prefix"] or state["ipv6-prefix"] or {}) do
+		if item.address and item.mask then prefixes[#prefixes + 1] = item.address .. "/" .. item.mask end
+	end
+	wan("Delegated IPv6 prefix", table.concat(prefixes, ", "))
+
+	local dhcp = section("DHCP and Mesh")
+	local start, limit = tonumber(lan.start), tonumber(lan.limit)
+	local network = require("luci.ip")
+	local lan_state = json("ubus call network.interface.lan status")
+	local lan_address = (lan_state["ipv4-address"] or {})[1] or {}
+	local ip = lan_address.address and lan_address.mask and network.IPv4(lan_address.address .. "/" .. lan_address.mask)
+	if ip and start and limit and limit > 0 then
+		local base = ip:network()
+		dhcp("Dynamic IPv4 pool", base:add(start):string() .. " – " .. base:add(start + limit - 1):string())
+	else
+		dhcp("DHCP pool offsets (start / count)", start and limit and (start .. " / " .. limit) or nil)
+	end
+	dhcp("Lease duration", lan.leasetime)
+	local leases, reserved = {}, {}
+	read_lines("/tmp/dhcp.leases", function(line)
+		local expires, raw_mac, ip4, host = line:match("^(%d+)%s+(%S+)%s+(%S+)%s+(%S+)")
+		local mac = normalize_mac(raw_mac)
+		if mac and (tonumber(expires) == 0 or tonumber(expires) > os.time()) then
+			leases[mac] = { ip = ip4, host = host }
+		end
+	end)
+	uci:foreach("dhcp", "host", function(entry)
+		for _, mac_group in ipairs(list(entry.mac)) do
+			for raw_mac in mac_group:gmatch("[^,%s]+") do
+				local mac = normalize_mac(raw_mac)
+				if mac and entry.ip then
+					reserved[mac] = true
+					local lease = leases[mac]
+					local value = entry.ip .. " reserved · " .. (lease and (lease.ip .. " leased") or "no current lease")
+					if lease and lease.ip ~= entry.ip then value = value .. " (mismatch)" end
+					dhcp((entry.name or "Reservation") .. " (" .. mac .. ")", value)
+				end
+			end
+		end
+	end)
+	for mac, lease in pairs(leases) do
+		if not reserved[mac] and lease.host:lower():match("^miwifi") then
+			dhcp(lease.host .. " (" .. mac .. ")", lease.ip .. " leased · no reservation")
+		end
+	end
+	dhcp("Mesh uplink type")
+
+	local wifi = section("Active Wi-Fi")
+	uci:foreach("wireless", "wifi-iface", function(entry)
+		local name = entry.ifname
+		if entry.mode ~= "ap" or entry.network ~= "lan" or entry.disabled == "1"
+			or not name or not name:match("^[%w.-]+$") or entry[".name"]:match("^backhaul") then return end
+		local info = exec("iwinfo " .. shell_quote(name) .. " info")
+		local radio = exec("iw dev " .. shell_quote(name) .. " info")
+		local channel = radio:match("channel%s+([^\r\n]+)") or info:match("Channel:%s*([^\r\n]+)")
+		if not channel then return end
+		wifi(name .. " channel / width", channel:match("^(.-), center") or channel)
+		wifi(name .. " security", info:match("Encryption:%s*([^\r\n]+)"))
+		local assoc = exec("iwinfo " .. shell_quote(name) .. " assoclist")
+		local count = 0
+		for line in assoc:gmatch("[^\r\n]+") do
+			if line:match("^%s*[%x][%x]:[%x][%x]:[%x][%x]:[%x][%x]:[%x][%x]:[%x][%x]%s") then count = count + 1 end
+		end
+		wifi(name .. " associated clients", assoc ~= "" and tostring(count > 0 and count or tonumber(assoc:match("[Nn]umber of [Ss]tations:%s*(%d+)") or "") or 0) or nil)
+	end)
+
+	local admin = section("Admin access and WAN firewall")
+	local listeners = { ["22"] = {}, ["80"] = {}, ["443"] = {} }
+	local dropbear_ports = { "22" }
+	uci:foreach("dropbear", "dropbear", function(entry)
+		if entry.Port and entry.Port:match("^%d+$") then
+			mark(dropbear_ports, entry.Port)
+			listeners[entry.Port] = listeners[entry.Port] or {}
+		end
+	end)
+	for line in exec("netstat -lnt"):gmatch("[^\r\n]+") do
+		local bind = line:match("^tcp%d*%s+%d+%s+%d+%s+(%S+)")
+		local port = bind and bind:match(":(%d+)$")
+		if port and listeners[port] and line:match("%sLISTEN%f[%W]") then mark(listeners[port], bind) end
+	end
+	local ssh = {}
+	for _, port in ipairs(dropbear_ports) do
+		for _, bind in ipairs(listeners[port]) do mark(ssh, bind) end
+	end
+	admin("SSH listener", table.concat(ssh, ", "))
+	admin("HTTP listener", table.concat(listeners["80"], ", "))
+	admin("HTTPS listener", table.concat(listeners["443"], ", "))
+	uci:foreach("firewall", "zone", function(entry)
+		if entry.name == "wan" then admin("WAN input policy (configured)", entry.input) end
+	end)
+	uci:foreach("firewall", "redirect", function(entry)
+		if entry.src == "wan" and entry.enabled ~= "0" then
+			admin(entry.name or "WAN forwarding rule", (entry.src_dport or "Any") .. " → "
+				.. (entry.dest_ip or "local") .. (entry.dest_port and (":" .. entry.dest_port) or ""))
+		end
+	end)
+	return { ok = true, sections = sections }
+end
+
 function action_api()
 	local http = require("luci.http")
 	local sys = require("luci.sys")
@@ -737,6 +939,11 @@ function action_api()
 		local ok, msg = send_wol(mac)
 		http.prepare_content("application/json")
 		http.write_json({ ok = ok, msg = msg })
+		return
+	end
+
+	if act == "effective_network" then
+		http.write_json(effective_network(sys))
 		return
 	end
 
