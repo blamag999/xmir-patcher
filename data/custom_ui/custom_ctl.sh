@@ -349,6 +349,12 @@ dns_clean_runtime() {
 
 do_set_dns() {
 	local preset="$1"
+	local bak="/tmp/xmir_dns.bak.$$"
+	local had_bak=0
+	if [ -f "$DNS_CONF" ]; then
+		cp -f "$DNS_CONF" "$bak" && had_bak=1
+	fi
+
 	case "$preset" in
 		isp)
 			rm -f "$DNS_CONF"
@@ -383,15 +389,30 @@ server=149.112.112.112
 EOF
 			;;
 		*)
+			rm -f "$bak"
 			echo '{"ok":false,"err":"invalid dns preset"}'
 			return 1
 			;;
 	esac
-	conf_set "dns_preset" "$preset"
+
 	if ! /etc/init.d/dnsmasq restart >/dev/null 2>&1; then
-		echo '{"ok":false,"err":"dnsmasq restart failed"}'
+		# Roll back previous DNS config and verify rollback restart
+		if [ "$had_bak" = "1" ]; then
+			mv -f "$bak" "$DNS_CONF"
+		else
+			rm -f "$DNS_CONF"
+			dns_clean_runtime "$DNS_CONF"
+		fi
+		if /etc/init.d/dnsmasq restart >/dev/null 2>&1; then
+			echo '{"ok":false,"err":"dnsmasq restart failed; previous DNS config restored"}'
+		else
+			echo '{"ok":false,"err":"dnsmasq restart failed AND rollback restart failed — check DNS via SSH"}'
+		fi
 		return 1
 	fi
+	rm -f "$bak"
+	conf_set "dns_preset" "$preset"
+
 	local dns_check="ok"
 	if command -v nslookup >/dev/null 2>&1; then
 		nslookup google.com 127.0.0.1 >/dev/null 2>&1 || dns_check="unverified"
@@ -404,10 +425,12 @@ WD_COOL_FILE="/tmp/xmir_watchdog.last"
 WD_LOG_FILE="/tmp/xmir_watchdog.log"
 WD_LOCK_DIR="/tmp/xmir_watchdog.lock"
 WD_RETRY_FILE="/tmp/xmir_watchdog.up_retry"
+WD_HALT_FILE="/tmp/xmir_watchdog.halted"
 CTL_SELF="/etc/crontabs/patches/custom_ui/custom_ctl.sh"
 GSHEET_CONF="$DATA_DIR/gsheet.conf"
 GSHEET_LOG="/tmp/xmir_gsheet.log"
 GSHEET_QUEUE="/tmp/xmir_gsheet_queue.tsv"
+GSHEET_INFLIGHT="/tmp/xmir_gsheet_inflight.tsv"
 
 do_toggle_watchdog() {
 	local mode="$1"
@@ -423,13 +446,19 @@ do_toggle_watchdog() {
 		mv -f "${CRONTAB}.tmp" "$CRONTAB"
 		restart_cron
 	fi
-	rm -f "$WD_FAIL_FILE" "$WD_RETRY_FILE"
+	rm -f "$WD_FAIL_FILE" "$WD_RETRY_FILE" "$WD_HALT_FILE"
 	conf_set "watchdog" "$mode"
 	echo '{"ok":true}'
 }
 
+do_clear_watchdog_error() {
+	# Only clears halted/retry/fail state — does NOT trigger an immediate WAN reconnect
+	rm -f "$WD_HALT_FILE" "$WD_RETRY_FILE" "$WD_FAIL_FILE"
+	echo "$(date '+%Y-%m-%d %H:%M:%S') Watchdog error state cleared by user" > "$WD_LOG_FILE"
+	echo '{"ok":true}'
+}
+
 wd_probe_internet() {
-	# Require BOTH ICMP and HTTPS to fail before declaring offline (avoids false positives when ISP blocks ICMP)
 	if ping -c 1 -W 3 1.1.1.1 >/dev/null 2>&1 || ping -c 1 -W 3 94.140.14.14 >/dev/null 2>&1; then
 		return 0
 	fi
@@ -448,11 +477,20 @@ wd_wan_is_up() {
 	ip route show default 2>/dev/null | grep -q '^default '
 }
 
+wd_route_matches_wan() {
+	# Verify probe targets route through the confirmed WAN l3_device using ip route get
+	local wan_dev="" rdev=""
+	command -v ubus >/dev/null 2>&1 && wan_dev=$(ubus call network.interface.wan status 2>/dev/null | awk -F'"' '/"l3_device":/{print $4; exit}')
+	[ -n "$wan_dev" ] || return 1
+	rdev=$(ip route get 1.1.1.1 2>/dev/null | awk '{for(i=1;i<=NF;i++) if($i=="dev"){print $(i+1); exit}}')
+	[ "$rdev" = "$wan_dev" ]
+}
+
 do_watchdog_tick() {
 	local mode=$(conf_get watchdog)
 	[ "$mode" = "monitor" ] || [ "$mode" = "reconnect" ] || return 0
+	[ -f "$WD_HALT_FILE" ] && return 0
 
-	# Serialize concurrent cron ticks
 	mkdir "$WD_LOCK_DIR" 2>/dev/null || return 0
 	trap 'rmdir "$WD_LOCK_DIR" 2>/dev/null' EXIT
 
@@ -462,37 +500,45 @@ do_watchdog_tick() {
 		lanapmode|wifiapmode|whc_re|agent) return 0 ;;
 	esac
 
-	# Skip if WAN is manually disabled
+	# Skip if WAN is manually disabled in config
 	if [ "$(uci -q get network.wan.disabled)" = "1" ] || [ "$(uci -q get network.wan.auto)" = "0" ]; then
 		return 0
 	fi
 
-	# If previous recovery failed on `up`, allow one bounded up-only retry
+	# Bounded up-only retry ONLY if Watchdog itself brought WAN down (WD_RETRY_FILE present)
 	if [ "$mode" = "reconnect" ] && [ -f "$WD_RETRY_FILE" ]; then
 		rm -f "$WD_RETRY_FILE"
 		if ! wd_wan_is_up; then
+			local retry_rc=1
 			if command -v ubus >/dev/null 2>&1; then
 				ubus call network.interface.wan up >/dev/null 2>&1
+				retry_rc=$?
 			else
 				ifup wan >/dev/null 2>&1
+				retry_rc=$?
 			fi
 			sleep 5
-			if wd_wan_is_up && wd_probe_internet; then
+			if [ "$retry_rc" -eq 0 ] && wd_wan_is_up && wd_probe_internet; then
 				echo "$(date '+%Y-%m-%d %H:%M:%S') Retry WAN up succeeded (Internet restored)" > "$WD_LOG_FILE"
 				echo "$(date +%s)" > "$WD_COOL_FILE"
 				echo "0" > "$WD_FAIL_FILE"
 			else
-				echo "$(date '+%Y-%m-%d %H:%M:%S') ERROR: Retry WAN up failed — manual check required" > "$WD_LOG_FILE"
+				echo "1" > "$WD_HALT_FILE"
+				echo "$(date '+%Y-%m-%d %H:%M:%S') HALTED: Final WAN up retry failed — manual check & Clear Error required" > "$WD_LOG_FILE"
 			fi
 			return 0
 		fi
 	fi
 
-	# Verify default route exists before probing (avoid false triggers when WAN cable is unplugged)
-	if ! ip route show default 2>/dev/null | grep -q '^default '; then
-		echo "$(date '+%Y-%m-%d %H:%M:%S') No default WAN route (skipped)" > "$WD_LOG_FILE"
+	# If WAN is already down (e.g. manual ifdown) and Watchdog did NOT bring it down, do not auto-up
+	if ! wd_wan_is_up; then
+		echo "$(date '+%Y-%m-%d %H:%M:%S') WAN is down externally (skipped)" > "$WD_LOG_FILE"
 		return 0
 	fi
+
+	# Verify probe route targets confirmed WAN l3_device; if unverifiable, downgrade to monitor-only
+	local route_ok=0
+	wd_route_matches_wan && route_ok=1
 
 	if wd_probe_internet; then
 		if [ -f "$WD_FAIL_FILE" ] && [ "$(cat "$WD_FAIL_FILE" 2>/dev/null)" -ge 3 ] 2>/dev/null; then
@@ -510,12 +556,11 @@ do_watchdog_tick() {
 		return 0
 	fi
 
-	if [ "$mode" = "monitor" ]; then
-		echo "$(date '+%Y-%m-%d %H:%M:%S') [Monitor] Internet offline (${fails} checks; ICMP+HTTPS failed)" > "$WD_LOG_FILE"
+	if [ "$mode" = "monitor" ] || [ "$route_ok" = "0" ]; then
+		echo "$(date '+%Y-%m-%d %H:%M:%S') [Monitor] Offline (${fails} checks; route_verified=${route_ok})" > "$WD_LOG_FILE"
 		return 0
 	fi
 
-	# Reconnect mode: enforce 60-min cooldown ONLY after a completed attempt
 	local now_ts=$(date +%s) last_ts=0
 	[ -f "$WD_COOL_FILE" ] && read last_ts < "$WD_COOL_FILE"
 	if [ $((now_ts - last_ts)) -lt 3600 ]; then
@@ -523,20 +568,29 @@ do_watchdog_tick() {
 	fi
 
 	echo "$(date '+%Y-%m-%d %H:%M:%S') WAN offline (3 checks), reconnecting..." > "$WD_LOG_FILE"
-	local up_rc=1
+	local down_rc=1 up_rc=1
 	if command -v ubus >/dev/null 2>&1; then
 		ubus call network.interface.wan down >/dev/null 2>&1
+		down_rc=$?
+		if [ "$down_rc" -ne 0 ]; then
+			echo "$(date '+%Y-%m-%d %H:%M:%S') ERROR: WAN down failed (rc=$down_rc), aborted reconnect" > "$WD_LOG_FILE"
+			return 1
+		fi
 		sleep 2
 		ubus call network.interface.wan up >/dev/null 2>&1
 		up_rc=$?
 	else
 		ifdown wan >/dev/null 2>&1
+		down_rc=$?
+		if [ "$down_rc" -ne 0 ]; then
+			echo "$(date '+%Y-%m-%d %H:%M:%S') ERROR: ifdown wan failed (rc=$down_rc), aborted reconnect" > "$WD_LOG_FILE"
+			return 1
+		fi
 		sleep 2
 		ifup wan >/dev/null 2>&1
 		up_rc=$?
 	fi
 
-	# Wait up to 12s for WAN to come back up
 	local i=0 wan_up=0
 	while [ "$i" -lt 6 ]; do
 		sleep 2
@@ -545,9 +599,8 @@ do_watchdog_tick() {
 	done
 
 	if [ "$up_rc" -ne 0 ] || [ "$wan_up" -eq 0 ]; then
-		# Do NOT lock 60-min cooldown on up failure; schedule 1 bounded up-only retry on next tick
 		echo "1" > "$WD_RETRY_FILE"
-		echo "$(date '+%Y-%m-%d %H:%M:%S') ERROR: WAN up failed after down (will retry up once)" > "$WD_LOG_FILE"
+		echo "$(date '+%Y-%m-%d %H:%M:%S') ERROR: WAN up failed after down (1 bounded up-only retry scheduled)" > "$WD_LOG_FILE"
 		return 1
 	fi
 
@@ -611,24 +664,28 @@ do_diag() {
 			;;
 		dns_test)
 			[ -z "$target" ] && target="doubleclick.net"
-			case "$target" in *[!A-Za-z0-9.-]*|"") echo '{"ok":false,"status":"fail","err":"invalid domain"}'; return 1 ;; esac
+			case "$target" in *[!A-Za-z0-9.-]*|"") echo '{"ok":false,"status":"error","err":"invalid domain"}'; return 1 ;; esac
 			if command -v nslookup >/dev/null 2>&1; then
 				out=$(nslookup "$target" 127.0.0.1 2>&1)
 				rc=$?
 				out=$(printf '%s\n' "$out" | head -n 12)
+				if printf '%s' "$out" | grep -qiE 'timed out|no servers could be reached|connection refused|SERVFAIL'; then
+					printf '{"ok":false,"status":"error","out":"%s"}\n' "$(json_escape "$out")"
+				elif printf '%s' "$out" | grep -qiE '0\.0\.0\.0|NXDOMAIN|can'\''t find|::[[:space:]]*$'; then
+					printf '{"ok":true,"status":"filtered","out":"%s"}\n' "$(json_escape "$out")"
+				elif [ "$rc" -eq 0 ]; then
+					printf '{"ok":true,"status":"resolved","out":"%s"}\n' "$(json_escape "$out")"
+				else
+					printf '{"ok":false,"status":"error","out":"%s"}\n' "$(json_escape "$out")"
+				fi
 			else
-				out=$(ping -c 1 -W 2 "$target" 2>&1)
+				out=$(ping -c 1 -W 2 "$target" 2>&1 | head -n 4)
 				rc=$?
-				out=$(printf '%s\n' "$out" | head -n 4)
-			fi
-			if [ "$rc" -eq 0 ]; then
-				printf '{"ok":true,"status":"ok","out":"%s"}\n' "$(json_escape "$out")"
-			else
-				printf '{"ok":true,"status":"blocked_or_fail","out":"%s"}\n' "$(json_escape "$out")"
+				[ "$rc" -eq 0 ] && printf '{"ok":true,"status":"resolved","out":"%s"}\n' "$(json_escape "$out")" || printf '{"ok":false,"status":"error","out":"%s"}\n' "$(json_escape "$out")"
 			fi
 			;;
 		*)
-			echo '{"ok":false,"status":"fail","err":"invalid diag type"}'
+			echo '{"ok":false,"status":"error","err":"invalid diag type"}'
 			return 1
 			;;
 	esac
@@ -830,10 +887,11 @@ do_status() {
 			;;
 		*) wd_mode="off" ;;
 	esac
-	local wd_log=""
+	local wd_log="" wd_halted=0
 	[ -f "$WD_LOG_FILE" ] && wd_log=$(cat "$WD_LOG_FILE" 2>/dev/null)
+	[ -f "$WD_HALT_FILE" ] && wd_halted=1
 
-	local gs_en=0 gs_url="" gs_has_sec=0 gs_log="" gs_q=0
+	local gs_en=0 gs_url="" gs_has_sec=0 gs_log="" gs_q=0 gs_inf=0
 	if [ -f "$GSHEET_CONF" ]; then
 		[ "$(awk -F'=' '$1=="enabled"{print $2; exit}' "$GSHEET_CONF")" = "1" ] && gs_en=1
 		gs_url=$(awk -F'=' '$1=="url"{sub(/^[^=]*=/,""); print; exit}' "$GSHEET_CONF")
@@ -841,6 +899,8 @@ do_status() {
 	fi
 	[ -f "$GSHEET_LOG" ] && gs_log=$(cat "$GSHEET_LOG" 2>/dev/null)
 	[ -f "$GSHEET_QUEUE" ] && gs_q=$(wc -l < "$GSHEET_QUEUE" 2>/dev/null || echo 0)
+	[ -f "$GSHEET_INFLIGHT" ] && gs_inf=$(wc -l < "$GSHEET_INFLIGHT" 2>/dev/null || echo 0)
+	gs_q=$((gs_q + gs_inf))
 
 	local wifi_cc=$(uci -q get wireless.wifi0.country)
 	[ -z "$wifi_cc" ] && wifi_cc=$(uci -q show wireless | awk -F"'" '/\.country=/{print $2; exit}')
@@ -875,25 +935,26 @@ do_status() {
 		"${cpu_pct:-0}" "$loadavg" "${uptime_s:-0}" "$mem_total" "$mem_used" "$mem_cached" "$mem_free" "$temp_c" "$nss_on"
 	printf '"services":{"mihome":%s,"telemetry":%s,"isp_bloat":%s,"ota":%s,"plugincenter":%s,"mobile_accel":%s,"telnet":%s,"pppoe_server":%s,"smartcontroller":%s,"miot_wifi":%s,"upnp":%s,"igmpproxy":%s,"front_led":%s,"ssh":%s},' \
 		"$st_mihome" "$st_telemetry" "$st_isp" "$st_ota" "$st_plugin" "$st_accel" "$st_telnet" "$st_pppoe" "$st_smart" "$st_miot" "$st_upnp" "$st_igmp" "$st_led" "$st_ssh"
-	printf '"tools":{"dns":"%s","watchdog":"%s","watchdog_log":"%s","wifi_country":"%s","gsheet":{"enabled":%s,"url":"%s","has_secret":%s,"queue":%s,"log":"%s"}},' \
-		"$dns_preset" "$wd_mode" "$(json_escape "$wd_log")" "$wifi_cc" "$gs_en" "$(json_escape "$gs_url")" "$gs_has_sec" "${gs_q:-0}" "$(json_escape "$gs_log")"
+	printf '"tools":{"dns":"%s","watchdog":"%s","watchdog_halted":%s,"watchdog_log":"%s","wifi_country":"%s","gsheet":{"enabled":%s,"url":"%s","has_secret":%s,"queue":%s,"log":"%s"}},' \
+		"$dns_preset" "$wd_mode" "$wd_halted" "$(json_escape "$wd_log")" "$wifi_cc" "$gs_en" "$(json_escape "$gs_url")" "$gs_has_sec" "${gs_q:-0}" "$(json_escape "$gs_log")"
 	printf '"features":{"https":%s,"downloadlogs":%s,"twt":%s,"wifi_mu_mimo":%s},' \
 		"$f_https" "$f_logs" "$f_twt" "$f_mimo"
 	printf '"traffic":%s,"clients":%s}\n' "$traffic_json" "$clients_json"
 }
 
 case "$1" in
-	status)            do_status ;;
+	status)               do_status ;;
 	toggle_service|restore_service|apply_recommended|restore_services) do_service_action "$@" ;;
-	set_dns)           do_set_dns "$2" ;;
-	toggle_watchdog)   do_toggle_watchdog "$2" ;;
-	watchdog_tick)     do_watchdog_tick ;;
-	diag)              do_diag "$2" "$3" ;;
-	set_gsheet)        do_set_gsheet "$2" "$3" "$4" ;;
-	test_gsheet)       do_test_gsheet ;;
-	set_wifi_country)  do_set_wifi_country "$2" ;;
-	toggle_feature)    do_toggle_feature "$2" "$3" ;;
-	drop_cache)        do_drop_cache ;;
-	apply_boot)        do_apply_boot ;;
-	*)                 echo '{"ok":false,"err":"invalid command"}'; exit 1 ;;
+	set_dns)              do_set_dns "$2" ;;
+	toggle_watchdog)      do_toggle_watchdog "$2" ;;
+	clear_watchdog_error) do_clear_watchdog_error ;;
+	watchdog_tick)        do_watchdog_tick ;;
+	diag)                 do_diag "$2" "$3" ;;
+	set_gsheet)           do_set_gsheet "$2" "$3" "$4" ;;
+	test_gsheet)          do_test_gsheet ;;
+	set_wifi_country)     do_set_wifi_country "$2" ;;
+	toggle_feature)       do_toggle_feature "$2" "$3" ;;
+	drop_cache)           do_drop_cache ;;
+	apply_boot)           do_apply_boot ;;
+	*)                    echo '{"ok":false,"err":"invalid command"}'; exit 1 ;;
 esac

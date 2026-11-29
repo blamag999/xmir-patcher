@@ -200,8 +200,9 @@ local ver = require("xiaoqiang.XQVersion").webVersion
                                 <button class="cp-btn cp-btn-sm" data-wd="off">OFF</button>
                                 <button class="cp-btn cp-btn-sm" data-wd="monitor">Monitor Only</button>
                                 <button class="cp-btn cp-btn-sm" data-wd="reconnect">Auto-Reconnect</button>
+                                <button class="cp-btn cp-btn-sm cp-btn-danger" id="btn-wd-clear" style="display:none;">Clear Error</button>
                             </div>
-                            <div class="cp-stat-sub" style="margin-top:8px;">Skips AP/Mesh &amp; disabled WAN. Requires both ICMP &amp; HTTPS to fail 3&times; (15 min) before acting.</div>
+                            <div class="cp-stat-sub" style="margin-top:8px;">Verifies WAN route via <code>ip route get</code>; skips AP/Mesh &amp; disabled WAN. Requires both ICMP &amp; HTTPS to fail 3&times;.</div>
                             <div class="cp-stat-sub" id="wd-log" style="color:#0f172a;margin-top:4px;"></div>
                         </div>
 
@@ -239,14 +240,15 @@ local ver = require("xiaoqiang.XQVersion").webVersion
                             </label>
                             <span id="gs-status" class="cp-badge cp-badge-off">Disabled</span>
                             <span id="gs-queue" class="cp-stat-sub" style="margin:0;"></span>
+                            <button class="cp-btn cp-btn-sm cp-btn-danger" id="btn-gs-clear-q">Clear Queue</button>
                         </div>
                         <div class="cp-btn-group" style="margin-bottom:8px;">
                             <input type="text" id="gs-url" class="cp-input" style="width:360px;" placeholder="https://script.google.com/macros/s/.../exec">
-                            <input type="password" id="gs-secret" class="cp-input" style="width:180px;" placeholder="Secret token (leave blank to keep)">
+                            <input type="password" id="gs-secret" class="cp-input" style="width:180px;" placeholder="INGEST_TOKEN (blank to keep)">
                             <button class="cp-btn cp-btn-primary cp-btn-sm" id="btn-gs-save">Save</button>
                             <button class="cp-btn cp-btn-sm" id="btn-gs-test">Push Now</button>
                         </div>
-                        <div class="cp-stat-sub">Samples every 5 min in RAM, pushes 6-sample batch every 30 min (48 HTTPS req/day, no OAuth). <span id="gs-log" style="color:#0f172a;"></span></div>
+                        <div class="cp-stat-sub">Samples every 5 min in RAM, pushes 6-sample batch every 30 min (no OAuth, zero NAND writes). <span id="gs-log" style="color:#0f172a;"></span></div>
                     </div>
 
                     <!-- Quick Network Diagnostics -->
@@ -441,12 +443,14 @@ local ver = require("xiaoqiang.XQVersion").webVersion
             $('#dns-buttons button').removeClass('active');
             $('#dns-buttons button[data-dns="' + (tools.dns || 'isp') + '"]').addClass('active');
 
-            $('#wd-buttons button').removeClass('active');
+            $('#wd-buttons button[data-wd]').removeClass('active');
             $('#wd-buttons button[data-wd="' + (tools.watchdog || 'off') + '"]').addClass('active');
+            $('#btn-wd-clear').toggle(tools.watchdog_halted == 1);
             $('#wd-log').text(tools.watchdog_log ? ('Last event: ' + tools.watchdog_log) : '');
 
             var gs = tools.gsheet || {};
             $('#chk-gsheet').prop('checked', gs.enabled == 1);
+            $('#btn-tr-save').toggle(gs.enabled != 1);
             $('#gs-status').text(gs.enabled == 1 ? 'Enabled' : 'Disabled')
                 .attr('class', 'cp-badge ' + (gs.enabled == 1 ? 'cp-badge-ok' : 'cp-badge-off'));
             $('#gs-queue').text('Queued in RAM: ' + (gs.queue || 0) + ' samples');
@@ -546,11 +550,18 @@ local ver = require("xiaoqiang.XQVersion").webVersion
         });
     });
 
-    $('#wd-buttons').on('click', 'button', function() {
+    $('#wd-buttons').on('click', 'button[data-wd]', function() {
         var mode = $(this).data('wd');
         if (mode === 'reconnect' && !confirm('Enable Auto-Reconnect? Test "Monitor Only" first to verify ICMP/HTTPS checks on your ISP.')) return;
         apiCall({ action: 'toggle_watchdog', mode: mode }, function(err, res) {
             toast((!err && res && res.ok) ? ('WAN Watchdog set to ' + mode.toUpperCase()) : ((res && res.err) || 'Watchdog update failed'), !!(err || !res || !res.ok));
+            refreshStatus(true);
+        });
+    });
+
+    $('#btn-wd-clear').on('click', function() {
+        apiCall({ action: 'clear_watchdog_error' }, function(err, res) {
+            toast((!err && res && res.ok) ? 'Watchdog error cleared (no immediate reconnect)' : 'Failed to clear error', !!(err || !res || !res.ok));
             refreshStatus(true);
         });
     });
@@ -573,11 +584,21 @@ local ver = require("xiaoqiang.XQVersion").webVersion
     $('#btn-gs-save').on('click', saveGsheet);
     $('#chk-gsheet').on('change', saveGsheet);
 
+    $('#btn-gs-clear-q').on('click', function() {
+        if (!confirm('Clear all unsent samples in the RAM queue?')) return;
+        apiCall({ action: 'traffic_clear_queue' }, function(err, res) {
+            toast((!err && res && res.ok) ? 'RAM queue cleared' : 'Failed to clear queue', !!(err || !res || !res.ok));
+            refreshStatus(true);
+        });
+    });
+
     $('#btn-gs-test').on('click', function() {
         toast('Pushing queued samples to Google Sheets...');
         apiCall({ action: 'test_gsheet' }, function(err, res) {
             if (!err && res && res.ok) {
-                toast('Synced ' + (res.sent || 0) + ' sample(s) to Google Sheets');
+                var msg = 'Synced ' + (res.sent || 0) + ' sample(s)';
+                if (res.late > 0) msg += ' (' + res.late + ' late after prune cutoff)';
+                toast(msg);
             } else {
                 toast((res && res.err) || 'Sync failed', true);
             }
@@ -607,10 +628,14 @@ local ver = require("xiaoqiang.XQVersion").webVersion
         showDiagOut('Testing DNS resolution for ' + domain + '...');
         apiCall({ action: 'diag', kind: 'dns_test', target: domain }, function(err, res) {
             if (!err && res) {
-                var tag = res.status === 'ok' ? '[RESOLVED]' : '[BLOCKED / NXDOMAIN / FAIL]';
-                showDiagOut(tag + '\n' + (res.out || res.err || 'No output'));
+                var tags = {
+                    resolved: '[RESOLVED]',
+                    filtered: '[FILTERED (0.0.0.0 / NXDOMAIN)]',
+                    error: '[DNS ERROR / TIMEOUT]'
+                };
+                showDiagOut((tags[res.status] || '[UNKNOWN]') + '\n' + (res.out || res.err || 'No output'));
             } else {
-                showDiagOut('[FAIL] Request error');
+                showDiagOut('[DNS ERROR] Request error');
             }
         });
     });

@@ -161,14 +161,20 @@ Mốc đối chiếu là tài liệu gốc ở commit `2329680` và ảnh firmwa
 ## 7. Hướng dẫn cài đặt Google Sheets + Apps Script HTML Dashboard (3 bước)
 
 1. Tạo một file **Google Sheets** trống mới → chọn menu **Extensions → Apps Script**.
-2. Dán nội dung [`google_dashboard/Code.gs`](google_dashboard/Code.gs) vào `Code.gs` (đổi `SECRET_TOKEN` thành chuỗi bí mật của bạn). Bấm dấu `+` bên mục Files → chọn **HTML** → đặt tên `Dashboard` → dán nội dung [`google_dashboard/Dashboard.html`](google_dashboard/Dashboard.html).
-   - *(Tùy chọn)* Vào mục **Triggers** (biểu tượng đồng hồ) → thêm trigger chạy hàm `pruneOldRawSamples` mỗi ngày lúc 03:00 để tự dọn mẫu thô quá 7 ngày (bảng tổng hợp Ngày/Tháng vẫn giữ vĩnh viễn).
+2. Dán nội dung [`google_dashboard/Code.gs`](google_dashboard/Code.gs) vào `Code.gs`, đặt 2 mã bí mật độc lập (`INGEST_TOKEN` và `VIEW_TOKEN`) trong **Project Settings → Script Properties** (hoặc sửa 2 hằng mặc định rồi chạy hàm `setupTokens()` một lần). Bấm dấu `+` bên mục Files → chọn **HTML** → đặt tên `Dashboard` → dán nội dung [`google_dashboard/Dashboard.html`](google_dashboard/Dashboard.html).
+   - *(Tùy chọn)* Vào mục **Triggers** (biểu tượng đồng hồ) → thêm trigger chạy hàm `pruneOldRawSamples` mỗi ngày lúc 03:00 để tự tổng hợp, dọn mẫu thô quá 7 ngày và cập nhật mốc `LAST_PRUNED_DATE`.
 3. Bấm **Deploy → New deployment → Web app**:
    - **Execute as:** `Me`
    - **Who has access:** `Anyone`
    - Bấm **Deploy** → copy URL dạng `https://script.google.com/macros/s/.../exec`.
-4. Vào **Custom Panel** trên CR8806 → mục **Google Sheets Cloud Sync** → dán URL + nhập `Secret token` → bật công tắc → bấm **Save** → bấm **Push Now** để kiểm tra.
-5. Mở Dashboard từ điện thoại hoặc máy tính bất kỳ lúc nào qua đường dẫn:
+4. Vào **Custom Panel** trên CR8806 → mục **Google Sheets Cloud Sync** → dán URL + nhập `INGEST_TOKEN` → bật công tắc → bấm **Save** → bấm **Push Now** để kiểm tra.
+5. Mở Dashboard từ điện thoại hoặc máy tính bất kỳ lúc nào qua đường dẫn (dùng `VIEW_TOKEN` độc lập, có thể đổi bất cứ lúc nào không cần sửa router):
    ```text
-   https://script.google.com/macros/s/.../exec?token=SECRET_TOKEN_CUA_BAN
+   https://script.google.com/macros/s/.../exec?token=VIEW_TOKEN_CUA_BAN
    ```
+
+### 29/11/2026 — Chốt 4 tiêu chí nghiệm thu (Idempotent Sheets, Split-phase Queue, Watchdog `ip route get` & Halted, DNS Rollback)
+
+- **Sheets (`Code.gs` + `Dashboard.html`):** Lưu `INGEST_TOKEN`/`VIEW_TOKEN` độc lập trong Script Properties; tính lại tổng `DailySummary` từ `RawSamples` và `MonthlySummary` từ `DailySummary` trước khi trả `ok:true` + `acked_ids`/`late_ids`; quản lý mốc chốt liên tục `LAST_PRUNED_DATE`; Dashboard sắp xếp theo `ts`, chèn điểm `null` (`spanGaps: false`) khi khoảng cách `> 15 phút` hoặc đổi `boot_id`/giảm `uptime`, đếm riêng số lần reboot & khoảng thiếu mẫu.
+- **Router Queue (`traffic_stat.sh`):** Khóa tách pha (chụp lô vào `INFLIGHT_FILE` dưới khóa → gửi HTTPS ngoài khóa → xóa đúng `acked_ids`/`late_ids` dưới khóa); giữ nguyên lô `INFLIGHT_FILE` khi timeout/lỗi; chỉ gộp theo ngày các mẫu chưa gửi trong `QUEUE_FILE` khi vượt 576 dòng; bỏ fallback `br-lan`; chặn ghi `FLASH_DB` ở cả `Save` và `Reset` trong chế độ Cloud + tách nút **Clear Queue** riêng.
+- **Watchdog, Backup & DNS (`custom_ctl.sh`, `custom.lua`, `custom.htm`):** Xác minh đường đi qua `ip route get 1.1.1.1` khớp `l3_device` (không xác minh được thì chỉ theo dõi); chỉ gọi `up` nếu chính Watchdog đã hạ WAN; khóa trạng thái `halted` + nút **Clear Error** (không tự reconnect ngay); `mktemp` + loại `gsheet.conf` khỏi Backup; sao lưu & kiểm tra kết quả hoàn tác khi `dnsmasq` restart lỗi; nhãn DNS test trung lập (`[RESOLVED]` / `[FILTERED (0.0.0.0 / NXDOMAIN)]` / `[DNS ERROR / TIMEOUT]`).

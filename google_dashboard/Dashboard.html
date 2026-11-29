@@ -14,10 +14,12 @@
     .badge { display: inline-block; padding: 5px 12px; border-radius: 999px; font-size: 13px; font-weight: 600; }
     .badge.on { background: #14532d; color: #86efac; }
     .badge.off { background: #7f1d1d; color: #fca5a5; }
+    .badge.warn { background: #78350f; color: #fde68a; }
     .grid-4 { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 14px; margin-bottom: 18px; }
     .grid-2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); gap: 16px; margin-bottom: 18px; }
     .card { background: #1e293b; border: 1px solid #334155; border-radius: 10px; padding: 16px; }
-    .card h2 { margin: 0 0 12px; font-size: 15px; color: #94a3b8; font-weight: 600; text-transform: uppercase; letter-spacing: 0.4px; }
+    .card-hd { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
+    .card h2 { margin: 0; font-size: 15px; color: #94a3b8; font-weight: 600; text-transform: uppercase; letter-spacing: 0.4px; }
     .kpi-label { font-size: 12px; color: #94a3b8; text-transform: uppercase; margin-bottom: 6px; }
     .kpi-val { font-size: 24px; font-weight: 700; color: #f8fafc; }
     .kpi-sub { font-size: 12px; color: #94a3b8; margin-top: 4px; }
@@ -60,22 +62,25 @@
 
     <div class="grid-2">
       <div class="card">
-        <h2>Daily Traffic (Last 30 Days - GB)</h2>
+        <div class="card-hd"><h2>Daily Traffic (Last 30 Days - GB)</h2></div>
         <canvas id="chart-daily"></canvas>
       </div>
       <div class="card">
-        <h2>Monthly Traffic (GB)</h2>
+        <div class="card-hd"><h2>Monthly Traffic (GB)</h2></div>
         <canvas id="chart-monthly"></canvas>
       </div>
     </div>
 
     <div class="grid-2">
       <div class="card">
-        <h2>CPU / RAM / Temp Trend (Recent)</h2>
+        <div class="card-hd">
+          <h2>CPU / RAM / Temp Trend</h2>
+          <span id="trend-anomalies" class="badge on" style="font-size:11px;">Reboots: 0 · Gaps: 0</span>
+        </div>
         <canvas id="chart-hw"></canvas>
       </div>
       <div class="card">
-        <h2>Monthly Summary Table</h2>
+        <div class="card-hd"><h2>Monthly Summary Table</h2></div>
         <table>
           <thead><tr><th>Month</th><th>Download</th><th>Upload</th><th>Total</th></tr></thead>
           <tbody id="tbl-monthly"><tr><td colspan="4">No data yet</td></tr></tbody>
@@ -151,15 +156,43 @@
         options: { responsive: true, scales: { x: { stacked: true }, y: { stacked: true } } }
       });
 
-      var trend = DATA.rawTrend || [];
+      // Sort by sample timestamp and insert null breaks for gaps > 15 min or boot_id/uptime reboots
+      var trend = (DATA.rawTrend || []).slice().sort(function(a, b) { return a.ts - b.ts; });
+      var labels = [], cpuArr = [], ramArr = [], tempArr = [];
+      var reboots = 0, gaps = 0;
+      for (var j = 0; j < trend.length; j++) {
+        var cur = trend[j];
+        if (j > 0) {
+          var prev = trend[j - 1];
+          var isReboot = (cur.boot_id && prev.boot_id && cur.boot_id !== prev.boot_id) || (cur.uptime < prev.uptime);
+          var isGap = (cur.ts - prev.ts) > 900; // > 15 minutes between sample timestamps
+          if (isReboot) reboots++;
+          if (isGap) gaps++;
+          if (isReboot || isGap) {
+            labels.push(isReboot ? 'REBOOT' : 'GAP');
+            cpuArr.push(null);
+            ramArr.push(null);
+            tempArr.push(null);
+          }
+        }
+        labels.push(cur.time);
+        cpuArr.push(cur.cpu);
+        ramArr.push(cur.ram);
+        tempArr.push(cur.temp);
+      }
+
+      var anomEl = document.getElementById('trend-anomalies');
+      anomEl.textContent = 'Reboots: ' + reboots + ' · Gaps (>15m): ' + gaps;
+      anomEl.className = 'badge ' + ((reboots > 0 || gaps > 0) ? 'warn' : 'on');
+
       new Chart(document.getElementById('chart-hw'), {
         type: 'line',
         data: {
-          labels: trend.map(function(x) { return x.time; }),
+          labels: labels,
           datasets: [
-            { label: 'CPU %',  data: trend.map(function(x) { return x.cpu; }),  borderColor: '#38bdf8', tension: 0.25 },
-            { label: 'RAM %',  data: trend.map(function(x) { return x.ram; }),  borderColor: '#a78bfa', tension: 0.25 },
-            { label: 'Temp °C',data: trend.map(function(x) { return x.temp; }), borderColor: '#f59e0b', tension: 0.25 }
+            { label: 'CPU %',   data: cpuArr,  borderColor: '#38bdf8', tension: 0.25, spanGaps: false },
+            { label: 'RAM %',   data: ramArr,  borderColor: '#a78bfa', tension: 0.25, spanGaps: false },
+            { label: 'Temp °C', data: tempArr, borderColor: '#f59e0b', tension: 0.25, spanGaps: false }
           ]
         },
         options: { responsive: true }

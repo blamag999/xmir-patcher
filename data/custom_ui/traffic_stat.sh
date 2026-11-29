@@ -1,8 +1,10 @@
 #!/bin/sh
 # WAN Traffic Monitor for Xiaomi CR8806
 # - Samples every 5 minutes in RAM (/tmp/xmir_traffic.db)
-# - When Google Sheets Sync is enabled: zero NAND writes for history, batches 6 samples every 30 min via HTTPS
-# - When Google Sheets Sync is disabled: syncs to /data/xmir_custom/traffic.db every 6 hours
+# - Cloud Sync mode: ZERO NAND writes (Save/Reset never touch FLASH_DB)
+#   * Split-phase locking: snapshot batch under lock -> HTTPS outside lock -> ack-only delete under lock
+#   * In-flight batch IDs are never mutated or compacted until server confirms acked_ids/late_ids
+#   * Queue compaction compacts ONLY unsent queued samples by day when > 576 rows
 
 DATA_DIR="/data/xmir_custom"
 FLASH_DB="$DATA_DIR/traffic.db"
@@ -11,9 +13,11 @@ RAM_DB="/tmp/xmir_traffic.db"
 STATE_FILE="/tmp/xmir_traffic.state"
 TICK_FILE="/tmp/xmir_traffic.ticks"
 QUEUE_FILE="/tmp/xmir_gsheet_queue.tsv"
+INFLIGHT_FILE="/tmp/xmir_gsheet_inflight.tsv"
 GSHEET_TICK="/tmp/xmir_gsheet.ticks"
 GSHEET_LOG="/tmp/xmir_gsheet.log"
-GSHEET_LOCK="/tmp/xmir_gsheet.lock"
+Q_LOCK="/tmp/xmir_gsheet_q.lock"
+PUSH_LOCK="/tmp/xmir_gsheet_push.lock"
 BOOT_ID_FILE="/tmp/xmir_boot_id"
 
 mkdir -p "$DATA_DIR" 2>/dev/null
@@ -34,6 +38,24 @@ gsheet_get() {
 	awk -F'=' -v k="$1" '$1 == k {sub(/^[^=]*=/, ""); print; exit}' "$GSHEET_CONF" 2>/dev/null
 }
 
+is_cloud_enabled() {
+	[ "$(gsheet_get enabled)" = "1" ]
+}
+
+acquire_q_lock() {
+	local i=0
+	while [ "$i" -lt 20 ]; do
+		mkdir "$Q_LOCK" 2>/dev/null && return 0
+		sleep 1
+		i=$((i + 1))
+	done
+	return 1
+}
+
+release_q_lock() {
+	rmdir "$Q_LOCK" 2>/dev/null || true
+}
+
 detect_wan_iface() {
 	local iface=""
 	if command -v ubus >/dev/null 2>&1; then
@@ -46,7 +68,9 @@ detect_wan_iface() {
 		elif grep -q "^[[:space:]]*eth0:" /proc/net/dev 2>/dev/null; then
 			iface="eth0"
 		else
-			iface="br-lan"
+			# Never fall back to br-lan (would count internal LAN traffic as WAN)
+			echo ""
+			return 1
 		fi
 	fi
 	echo "$iface"
@@ -59,7 +83,7 @@ read_iface_bytes() {
 
 init_ram_db() {
 	if [ ! -f "$RAM_DB" ]; then
-		if [ -f "$FLASH_DB" ]; then
+		if ! is_cloud_enabled && [ -f "$FLASH_DB" ]; then
 			cp -f "$FLASH_DB" "$RAM_DB"
 		else
 			: > "$RAM_DB"
@@ -68,7 +92,6 @@ init_ram_db() {
 }
 
 sample_hw_metrics() {
-	# Quick CPU / RAM / Temp / Uptime / Clients / WAN IP snapshot for Cloud Dashboard
 	local load1=$(awk '{print $1}' /proc/loadavg 2>/dev/null)
 	local cpu_est=$(awk -v l="${load1:-0}" 'BEGIN{p=l*50.0; if(p>100) p=100; printf "%.1f", p}')
 	local ram_pct=$(awk '/MemTotal:/{t=$2} /MemFree:/{f=$2} /Buffers:/{b=$2} /^Cached:/{c=$2} /MemAvailable:/{a=$2}
@@ -91,19 +114,51 @@ sample_hw_metrics() {
 	printf '%s|%s|%s|%s|%s|%s' "${cpu_est:-0}" "${ram_pct:-0}" "${temp_c:-0}" "${uptime_s:-0}" "${clients:-0}" "${wan_ip:-N/A}"
 }
 
+# Compact ONLY unsent rows in QUEUE_FILE (never touching INFLIGHT_FILE) by day when > 576 rows
+compact_queue_locked() {
+	[ -f "$QUEUE_FILE" ] || return 0
+	local qlen=$(wc -l < "$QUEUE_FILE" 2>/dev/null || echo 0)
+	[ "${qlen:-0}" -le 576 ] && return 0
+
+	local keep=480
+	local excess=$((qlen - keep))
+	head -n "$excess" "$QUEUE_FILE" > "${QUEUE_FILE}.old"
+	tail -n "$keep" "$QUEUE_FILE" > "${QUEUE_FILE}.new"
+
+	# Group excess rows by day (col 3 = day), summing rx (col 5) and tx (col 6), setting compacted=1 (col 13)
+	awk -F'|' '
+	BEGIN { OFS="|" }
+	NF >= 12 {
+		d = $3;
+		rx[d] += $5;
+		tx[d] += $6;
+		last_bid[d] = $2;
+		last_ts[d] = $4;
+		last_if[d] = $12;
+		last_hw[d] = $7 "|" $8 "|" $9 "|" $10 "|" $11;
+	}
+	END {
+		for (d in rx) {
+			printf "cmp_%s_%s|%s|%s|%s|%.0f|%.0f|%s|%s|1\n", d, last_ts[d], last_bid[d], d, last_ts[d], rx[d], tx[d], last_hw[d], last_if[d];
+		}
+	}' "${QUEUE_FILE}.old" | sort -t'|' -k3,3 > "${QUEUE_FILE}.cmp"
+
+	cat "${QUEUE_FILE}.cmp" "${QUEUE_FILE}.new" > "${QUEUE_FILE}.tmp" &&
+		mv -f "${QUEUE_FILE}.tmp" "$QUEUE_FILE"
+	rm -f "${QUEUE_FILE}.old" "${QUEUE_FILE}.new" "${QUEUE_FILE}.cmp"
+}
+
 queue_gsheet_sample() {
-	local now_ts="$1" iface="$2" drx="$3" dtx="$4"
-	# Only queue when NTP has synced (avoid 2022 build-time timestamps after cold boot)
+	local now_ts="$1" day="$2" iface="$3" drx="$4" dtx="$5"
 	[ "$now_ts" -gt 1700000000 ] 2>/dev/null || return 0
 	local bid=$(get_boot_id)
 	local sid="${bid}_${now_ts}"
 	local hw=$(sample_hw_metrics)
-	printf '%s|%s|%s|%s|%s|%s\n' "$sid" "$now_ts" "$iface" "$drx" "$dtx" "$hw" >> "$QUEUE_FILE"
-	# Cap RAM queue at 576 samples (~48h) to protect 256MB RAM during extended outages
-	local qlen=$(wc -l < "$QUEUE_FILE" 2>/dev/null || echo 0)
-	if [ "${qlen:-0}" -gt 576 ]; then
-		tail -n 576 "$QUEUE_FILE" > "${QUEUE_FILE}.tmp" && mv -f "${QUEUE_FILE}.tmp" "$QUEUE_FILE"
-	fi
+	# Format: sid|boot_id|day|ts|rx|tx|cpu|ram|temp|uptime|clients|wan_ip|iface|compacted
+	acquire_q_lock || return 1
+	printf '%s|%s|%s|%s|%s|%s|%s|%s|0\n' "$sid" "$bid" "$day" "$now_ts" "$drx" "$dtx" "$hw" "$iface" >> "$QUEUE_FILE"
+	compact_queue_locked
+	release_q_lock
 }
 
 do_push_gsheet() {
@@ -114,69 +169,109 @@ do_push_gsheet() {
 		echo '{"ok":false,"err":"Google Sheets sync not configured"}'
 		return 1
 	fi
-	if ! mkdir "$GSHEET_LOCK" 2>/dev/null; then
+	if ! mkdir "$PUSH_LOCK" 2>/dev/null; then
 		echo '{"ok":false,"err":"Sync already running"}'
 		return 1
 	fi
-	trap 'rmdir "$GSHEET_LOCK" 2>/dev/null' EXIT
+	trap 'rmdir "$PUSH_LOCK" 2>/dev/null' EXIT
 
-	if [ ! -s "$QUEUE_FILE" ]; then
-		# Enqueue one fresh snapshot if triggered manually
-		local now_ts=$(date +%s)
-		local iface=$(detect_wan_iface)
-		queue_gsheet_sample "$now_ts" "$iface" 0 0
+	# Phase 1 (under queue lock): keep existing INFLIGHT_FILE untouched if present; else take up to 48 rows
+	acquire_q_lock || { echo '{"ok":false,"err":"Queue lock busy"}'; return 1; }
+	if [ ! -s "$INFLIGHT_FILE" ]; then
+		if [ ! -s "$QUEUE_FILE" ]; then
+			release_q_lock
+			local now_ts=$(date +%s)
+			local day=$(date +%Y-%m-%d)
+			local iface=$(detect_wan_iface)
+			if [ -n "$iface" ]; then
+				queue_gsheet_sample "$now_ts" "$day" "$iface" 0 0
+			fi
+			acquire_q_lock || { echo '{"ok":false,"err":"Queue lock busy"}'; return 1; }
+		fi
+		if [ -s "$QUEUE_FILE" ]; then
+			head -n 48 "$QUEUE_FILE" > "$INFLIGHT_FILE"
+			local total=$(wc -l < "$QUEUE_FILE" 2>/dev/null || echo 0)
+			local taken=$(wc -l < "$INFLIGHT_FILE" 2>/dev/null || echo 0)
+			local rem=$((total - taken))
+			if [ "$rem" -gt 0 ]; then
+				tail -n "$rem" "$QUEUE_FILE" > "${QUEUE_FILE}.tmp" && mv -f "${QUEUE_FILE}.tmp" "$QUEUE_FILE"
+			else
+				: > "$QUEUE_FILE"
+			fi
+		fi
 	fi
-	if [ ! -s "$QUEUE_FILE" ]; then
-		echo '{"ok":false,"err":"No samples queued (check router NTP clock)"}'
+	release_q_lock
+
+	if [ ! -s "$INFLIGHT_FILE" ]; then
+		echo '{"ok":false,"err":"No samples queued (check WAN or NTP clock)"}'
 		return 1
 	fi
 
-	# Take up to 48 queued samples per batch to keep payload small
-	local batch_file="/tmp/xmir_gsheet_batch.tsv"
+	# Phase 2 (outside queue lock): build JSON payload from INFLIGHT_FILE and POST via HTTPS
 	local payload_file="/tmp/xmir_gsheet_payload.json"
-	head -n 48 "$QUEUE_FILE" > "$batch_file"
-	local count=$(wc -l < "$batch_file" 2>/dev/null || echo 0)
-
-	# Build JSON payload safely
 	local sec_esc=$(printf '%s' "$secret" | sed -e 's/\\/\\\\/g' -e 's/"/\\"/g')
 	printf '{"secret":"%s","samples":[' "$sec_esc" > "$payload_file"
 	local first=1
-	while IFS='|' read -r sid ts iface drx dtx cpu ram temp up cli wip; do
+	while IFS='|' read -r sid bid day ts drx dtx cpu ram temp up cli wip iface cmp; do
 		[ -z "$sid" ] && continue
 		[ "$first" = "0" ] && printf ',' >> "$payload_file"
-		printf '{"id":"%s","ts":%s,"iface":"%s","rx":%s,"tx":%s,"cpu":%s,"ram_pct":%s,"temp_c":"%s","uptime":%s,"clients":%s,"wan_ip":"%s"}' \
-			"$sid" "${ts:-0}" "$iface" "${drx:-0}" "${dtx:-0}" "${cpu:-0}" "${ram:-0}" "${temp:-0}" "${up:-0}" "${cli:-0}" "${wip:-N/A}" >> "$payload_file"
+		printf '{"id":"%s","boot_id":"%s","ts":%s,"iface":"%s","rx":%s,"tx":%s,"cpu":%s,"ram_pct":%s,"temp_c":"%s","uptime":%s,"clients":%s,"wan_ip":"%s","compacted":%s}' \
+			"$sid" "$bid" "${ts:-0}" "$iface" "${drx:-0}" "${dtx:-0}" "${cpu:-0}" "${ram:-0}" "${temp:-0}" "${up:-0}" "${cli:-0}" "${wip:-N/A}" "${cmp:-0}" >> "$payload_file"
 		first=0
-	done < "$batch_file"
+	done < "$INFLIGHT_FILE"
 	printf ']}' >> "$payload_file"
 
-	# Note: Do NOT use -X POST so curl converts Google Apps Script's 302 redirect to GET cleanly
 	local resp=""
-	resp=$(curl -fsSL --connect-timeout 8 --max-time 20 -H "Content-Type: application/json" --data-binary @"$payload_file" "$url" 2>/dev/null)
-	rm -f "$payload_file" "$batch_file"
+	resp=$(curl -fsSL --connect-timeout 8 --max-time 25 -H "Content-Type: application/json" --data-binary @"$payload_file" "$url" 2>/dev/null)
+	rm -f "$payload_file"
 
+	# Phase 3 (under queue lock): remove ONLY IDs explicitly confirmed in acked_ids or late_ids
 	if printf '%s' "$resp" | grep -q '"ok":true'; then
-		# Remove sent lines from top of queue
-		local total=$(wc -l < "$QUEUE_FILE" 2>/dev/null || echo 0)
-		local rem=$((total - count))
-		if [ "$rem" -gt 0 ]; then
-			tail -n "$rem" "$QUEUE_FILE" > "${QUEUE_FILE}.tmp" && mv -f "${QUEUE_FILE}.tmp" "$QUEUE_FILE"
-		else
-			: > "$QUEUE_FILE"
+		local ack_file="/tmp/xmir_gsheet_acked.ids"
+		local late_file="/tmp/xmir_gsheet_late.ids"
+		printf '%s' "$resp" | sed -n 's/.*"acked_ids":\[\([^]]*\)\].*/\1/p' | tr ',' '\n' | tr -d '" ' | grep -v '^$' > "$ack_file"
+		printf '%s' "$resp" | sed -n 's/.*"late_ids":\[\([^]]*\)\].*/\1/p' | tr ',' '\n' | tr -d '" ' | grep -v '^$' > "$late_file"
+		local ack_cnt=$(wc -l < "$ack_file" 2>/dev/null || echo 0)
+		local late_cnt=$(wc -l < "$late_file" 2>/dev/null || echo 0)
+
+		cat "$ack_file" "$late_file" > "${ack_file}.all"
+		acquire_q_lock || { rm -f "$ack_file" "$late_file" "${ack_file}.all"; echo '{"ok":false,"err":"Queue lock busy"}'; return 1; }
+		if [ -s "${ack_file}.all" ]; then
+			awk -F'|' 'NR==FNR{seen[$1]=1; next} !($1 in seen){print}' "${ack_file}.all" "$INFLIGHT_FILE" > "${INFLIGHT_FILE}.tmp" &&
+				mv -f "${INFLIGHT_FILE}.tmp" "$INFLIGHT_FILE"
 		fi
-		echo "$(date '+%Y-%m-%d %H:%M:%S') OK (sent $count)" > "$GSHEET_LOG"
-		echo "{\"ok\":true,\"sent\":$count}"
+		release_q_lock
+		rm -f "$ack_file" "$late_file" "${ack_file}.all"
+
+		if [ "${late_cnt:-0}" -gt 0 ]; then
+			echo "$(date '+%Y-%m-%d %H:%M:%S') OK (acked $ack_cnt, late/unapplied $late_cnt)" > "$GSHEET_LOG"
+		else
+			echo "$(date '+%Y-%m-%d %H:%M:%S') OK (acked $ack_cnt)" > "$GSHEET_LOG"
+		fi
+		printf '{"ok":true,"sent":%s,"late":%s}\n' "${ack_cnt:-0}" "${late_cnt:-0}"
 		return 0
 	else
-		echo "$(date '+%Y-%m-%d %H:%M:%S') Failed (kept in RAM queue)" > "$GSHEET_LOG"
-		echo '{"ok":false,"err":"Google Sheets rejected or unreachable (kept in RAM queue)"}'
+		echo "$(date '+%Y-%m-%d %H:%M:%S') Failed (in-flight batch preserved for retry)" > "$GSHEET_LOG"
+		echo '{"ok":false,"err":"Google Sheets unreachable or rejected (batch preserved for retry)"}'
 		return 1
 	fi
+}
+
+do_clear_queue() {
+	acquire_q_lock || { echo '{"ok":false,"err":"Queue lock busy"}'; return 1; }
+	: > "$QUEUE_FILE"
+	: > "$INFLIGHT_FILE"
+	release_q_lock
+	echo "$(date '+%Y-%m-%d %H:%M:%S') RAM queue cleared manually" > "$GSHEET_LOG"
+	echo '{"ok":true}'
 }
 
 do_tick() {
 	init_ram_db
 	local iface=$(detect_wan_iface)
+	if [ -z "$iface" ]; then
+		return 0
+	fi
 	local now_ts=$(date +%s)
 	local today=$(date +%Y-%m-%d)
 	local month=$(date +%Y-%m)
@@ -238,9 +333,9 @@ do_tick() {
 	awk -F'|' '$1 == "M" {print}' "$RAM_DB" | sort -t'|' -k2,2 | tail -n 12 >> "${RAM_DB}.trim"
 	mv -f "${RAM_DB}.trim" "$RAM_DB"
 
-	if [ "$(gsheet_get enabled)" = "1" ]; then
-		# Cloud mode: zero NAND writes; queue in RAM & push batch every 6 ticks (30 min)
-		queue_gsheet_sample "$now_ts" "$iface" "$drx" "$dtx"
+	if is_cloud_enabled; then
+		# Cloud mode: ZERO NAND writes; queue in RAM & push batch every 6 ticks (30 min)
+		queue_gsheet_sample "$now_ts" "$today" "$iface" "$drx" "$dtx"
 		local gticks=0
 		[ -f "$GSHEET_TICK" ] && read gticks < "$GSHEET_TICK"
 		gticks=$((gticks + 1))
@@ -250,7 +345,6 @@ do_tick() {
 		fi
 		echo "$gticks" > "$GSHEET_TICK"
 	else
-		# Local Flash-safe mode: sync to NAND every 72 ticks (~6 hours)
 		local ticks=0
 		[ -f "$TICK_FILE" ] && read ticks < "$TICK_FILE"
 		ticks=$((ticks + 1))
@@ -263,22 +357,31 @@ do_tick() {
 }
 
 do_save() {
+	if is_cloud_enabled; then
+		echo '{"ok":false,"err":"Flash save disabled in Cloud Sync mode (use Push Now)"}'
+		return 1
+	fi
 	do_tick
 	cp -f "$RAM_DB" "$FLASH_DB" 2>/dev/null
 	echo "0" > "$TICK_FILE"
+	echo '{"ok":true}'
 }
 
 do_reset() {
 	local iface=$(detect_wan_iface)
 	local now_ts=$(date +%s)
-	set -- $(read_iface_bytes "$iface")
-	echo "$iface $now_ts ${1:-0} ${2:-0}" > "$STATE_FILE"
+	if [ -n "$iface" ]; then
+		set -- $(read_iface_bytes "$iface")
+		echo "$iface $now_ts ${1:-0} ${2:-0}" > "$STATE_FILE"
+	else
+		rm -f "$STATE_FILE"
+	fi
 	: > "$RAM_DB"
-	: > "$FLASH_DB"
-	: > "$QUEUE_FILE"
 	echo "0" > "$TICK_FILE"
-	do_tick
-	[ "$(gsheet_get enabled)" = "1" ] || cp -f "$RAM_DB" "$FLASH_DB" 2>/dev/null
+	if ! is_cloud_enabled; then
+		: > "$FLASH_DB"
+	fi
+	echo '{"ok":true}'
 }
 
 do_json() {
@@ -286,9 +389,12 @@ do_json() {
 	local iface=$(detect_wan_iface)
 	local today=$(date +%Y-%m-%d)
 	local month=$(date +%Y-%m)
-	set -- $(read_iface_bytes "$iface")
-	local cur_rx="${1:-0}"
-	local cur_tx="${2:-0}"
+	local cur_rx=0 cur_tx=0
+	if [ -n "$iface" ]; then
+		set -- $(read_iface_bytes "$iface")
+		cur_rx="${1:-0}"
+		cur_tx="${2:-0}"
+	fi
 	local now_ts=$(date +%s)
 
 	local today_rx=0 today_tx=0 month_rx=0 month_tx=0
@@ -301,7 +407,7 @@ do_json() {
 	done < "$RAM_DB"
 
 	printf '{"iface":"%s","ts":%s,"raw_rx":%s,"raw_tx":%s,"today":{"date":"%s","rx":%s,"tx":%s},"month":{"month":"%s","rx":%s,"tx":%s},"history":[' \
-		"$iface" "$now_ts" "$cur_rx" "$cur_tx" "$today" "${today_rx:-0}" "${today_tx:-0}" "$month" "${month_rx:-0}" "${month_tx:-0}"
+		"${iface:-N/A}" "$now_ts" "$cur_rx" "$cur_tx" "$today" "${today_rx:-0}" "${today_tx:-0}" "$month" "${month_rx:-0}" "${month_tx:-0}"
 
 	local first=1
 	awk -F'|' '$1 == "M" {print $2 "|" $3 "|" $4}' "$RAM_DB" | sort -r | while IFS='|' read -r m rx tx; do
@@ -314,9 +420,10 @@ do_json() {
 
 case "$1" in
 	tick)        do_tick ;;
-	save)        do_save; echo '{"ok":true}' ;;
-	reset)       do_reset; echo '{"ok":true}' ;;
+	save)        do_save ;;
+	reset)       do_reset ;;
+	clear_queue) do_clear_queue ;;
 	json)        do_json ;;
 	push_gsheet) do_push_gsheet ;;
-	*)           echo "Usage: $0 {tick|save|reset|json|push_gsheet}" >&2; exit 1 ;;
+	*)           echo "Usage: $0 {tick|save|reset|clear_queue|json|push_gsheet}" >&2; exit 1 ;;
 esac

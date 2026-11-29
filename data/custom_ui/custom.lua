@@ -16,9 +16,15 @@ end
 
 function action_backup()
 	local http = require("luci.http")
-	math.randomseed(os.time())
-	local tmp = string.format("/tmp/cr8806-bkp-%d-%d.tar.gz", os.time(), math.random(10000, 99999))
-	local rc = os.execute("umask 077 && tar -czf " .. tmp .. " /etc/config /data/xmir_custom 2>/dev/null")
+	local sys = require("luci.sys")
+	local tmp = (sys.exec("umask 077 && mktemp /tmp/cr8806-bkp-XXXXXX") or ""):gsub("%s+$", "")
+	if tmp == "" then
+		http.status(500, "Backup failed")
+		http.prepare_content("text/plain")
+		http.write("Failed to create temporary backup file")
+		return
+	end
+	local rc = os.execute("umask 077 && tar -czf '" .. tmp .. "' --exclude='*gsheet.conf' /etc/config /data/xmir_custom 2>/dev/null")
 	if rc ~= 0 and rc ~= true then
 		os.remove(tmp)
 		http.status(500, "Backup failed")
@@ -203,6 +209,11 @@ function action_api()
 		return
 	end
 
+	if act == "clear_watchdog_error" then
+		write_raw_json(sys.exec(CTL_SH .. " clear_watchdog_error"))
+		return
+	end
+
 	if act == "traffic_save" then
 		write_raw_json(sys.exec(TRAFFIC_SH .. " save"))
 		return
@@ -210,6 +221,11 @@ function action_api()
 
 	if act == "traffic_reset" then
 		write_raw_json(sys.exec(TRAFFIC_SH .. " reset"))
+		return
+	end
+
+	if act == "traffic_clear_queue" then
+		write_raw_json(sys.exec(TRAFFIC_SH .. " clear_queue"))
 		return
 	end
 
