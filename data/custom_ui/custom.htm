@@ -175,7 +175,7 @@ local ver = require("xiaoqiang.XQVersion").webVersion
                 <div class="cp-card-hd">
                     <h3>Network &amp; Extra Tools</h3>
                     <div class="cp-btn-group">
-                        <a class="cp-btn cp-btn-sm" href="<%=luci.dispatcher.build_url("web", "custom", "backup")%>">Download Config Backup (.tar.gz)</a>
+                        <a class="cp-btn cp-btn-sm" href="<%=luci.dispatcher.build_url("web", "custom", "backup")%>" title="Includes /etc/config (Wi-Fi and WAN credentials). Store securely.">Download Config Backup (.tar.gz)</a>
                     </div>
                 </div>
                 <div class="cp-card-bd">
@@ -195,15 +195,13 @@ local ver = require("xiaoqiang.XQVersion").webVersion
 
                         <!-- WAN Watchdog -->
                         <div class="cp-stat">
-                            <div class="cp-stat-label">WAN Watchdog (Auto-Reconnect)</div>
-                            <div class="cp-btn-group" style="margin-top:8px;">
-                                <label class="cp-switch">
-                                    <input type="checkbox" id="chk-watchdog">
-                                    <span class="cp-slider"></span>
-                                </label>
-                                <span id="wd-status" class="cp-badge cp-badge-off">Disabled</span>
+                            <div class="cp-stat-label">WAN Watchdog (ICMP + HTTPS Verified)</div>
+                            <div class="cp-btn-group" style="margin-top:8px;" id="wd-buttons">
+                                <button class="cp-btn cp-btn-sm" data-wd="off">OFF</button>
+                                <button class="cp-btn cp-btn-sm" data-wd="monitor">Monitor Only</button>
+                                <button class="cp-btn cp-btn-sm" data-wd="reconnect">Auto-Reconnect</button>
                             </div>
-                            <div class="cp-stat-sub" style="margin-top:8px;">Pings 1.1.1.1 &amp; 94.140.14.14 every 5 min. Reconnects WAN after 3 consecutive failures (60 min cooldown).</div>
+                            <div class="cp-stat-sub" style="margin-top:8px;">Skips AP/Mesh &amp; disabled WAN. Requires both ICMP &amp; HTTPS to fail 3&times; (15 min) before acting.</div>
                             <div class="cp-stat-sub" id="wd-log" style="color:#0f172a;margin-top:4px;"></div>
                         </div>
 
@@ -231,14 +229,35 @@ local ver = require("xiaoqiang.XQVersion").webVersion
                         </div>
                     </div>
 
+                    <!-- Google Sheets Cloud Sync -->
+                    <div class="cp-sec-title" style="margin-top:20px;">Google Sheets Cloud Sync (Zero NAND Writes &middot; 30-Min Batch)</div>
+                    <div class="cp-stat">
+                        <div class="cp-btn-group" style="margin-bottom:8px;">
+                            <label class="cp-switch">
+                                <input type="checkbox" id="chk-gsheet">
+                                <span class="cp-slider"></span>
+                            </label>
+                            <span id="gs-status" class="cp-badge cp-badge-off">Disabled</span>
+                            <span id="gs-queue" class="cp-stat-sub" style="margin:0;"></span>
+                        </div>
+                        <div class="cp-btn-group" style="margin-bottom:8px;">
+                            <input type="text" id="gs-url" class="cp-input" style="width:360px;" placeholder="https://script.google.com/macros/s/.../exec">
+                            <input type="password" id="gs-secret" class="cp-input" style="width:180px;" placeholder="Secret token (leave blank to keep)">
+                            <button class="cp-btn cp-btn-primary cp-btn-sm" id="btn-gs-save">Save</button>
+                            <button class="cp-btn cp-btn-sm" id="btn-gs-test">Push Now</button>
+                        </div>
+                        <div class="cp-stat-sub">Samples every 5 min in RAM, pushes 6-sample batch every 30 min (48 HTTPS req/day, no OAuth). <span id="gs-log" style="color:#0f172a;"></span></div>
+                    </div>
+
                     <!-- Quick Network Diagnostics -->
                     <div class="cp-sec-title" style="margin-top:20px;">Quick Network Diagnostics</div>
-                    <div class="cp-btn-group" style="margin-bottom:8px;">
+                    <div class="cp-btn-group" style="margin-bottom:6px;">
                         <input type="text" id="diag-host-input" class="cp-input" placeholder="94.140.14.14 or doubleclick.net">
                         <button class="cp-btn cp-btn-sm" id="btn-diag-ping">Ping Host</button>
                         <button class="cp-btn cp-btn-sm" id="btn-diag-dns">Test DNS Block</button>
-                        <button class="cp-btn cp-btn-primary cp-btn-sm" id="btn-diag-ip">Check Public IP / CGNAT</button>
+                        <button class="cp-btn cp-btn-primary cp-btn-sm" id="btn-diag-ip">Check Public IP / NAT</button>
                     </div>
+                    <div class="cp-stat-sub" style="margin-bottom:8px;">Public IP lookup queries <code>api.ipify.org</code>. Config Backup archive includes Wi-Fi/WAN credentials &mdash; store securely.</div>
                     <pre id="diag-output" style="background:#0f172a;color:#e2e8f0;padding:10px 12px;border-radius:6px;font-size:12px;margin:0;white-space:pre-wrap;display:none;"></pre>
 
                     <!-- Wake-on-LAN -->
@@ -422,10 +441,17 @@ local ver = require("xiaoqiang.XQVersion").webVersion
             $('#dns-buttons button').removeClass('active');
             $('#dns-buttons button[data-dns="' + (tools.dns || 'isp') + '"]').addClass('active');
 
-            $('#chk-watchdog').prop('checked', tools.watchdog == 1);
-            $('#wd-status').text(tools.watchdog == 1 ? 'Enabled' : 'Disabled')
-                .attr('class', 'cp-badge ' + (tools.watchdog == 1 ? 'cp-badge-ok' : 'cp-badge-off'));
+            $('#wd-buttons button').removeClass('active');
+            $('#wd-buttons button[data-wd="' + (tools.watchdog || 'off') + '"]').addClass('active');
             $('#wd-log').text(tools.watchdog_log ? ('Last event: ' + tools.watchdog_log) : '');
+
+            var gs = tools.gsheet || {};
+            $('#chk-gsheet').prop('checked', gs.enabled == 1);
+            $('#gs-status').text(gs.enabled == 1 ? 'Enabled' : 'Disabled')
+                .attr('class', 'cp-badge ' + (gs.enabled == 1 ? 'cp-badge-ok' : 'cp-badge-off'));
+            $('#gs-queue').text('Queued in RAM: ' + (gs.queue || 0) + ' samples');
+            if (!$('#gs-url').is(':focus') && gs.url) $('#gs-url').val(gs.url);
+            $('#gs-log').text(gs.log ? ('Last sync: ' + gs.log) : '');
 
             $('#wifi-cc-buttons button').removeClass('active');
             $('#wifi-cc-buttons button[data-cc="' + (tools.wifi_country || 'CN') + '"]').addClass('active');
@@ -509,15 +535,52 @@ local ver = require("xiaoqiang.XQVersion").webVersion
     $('#dns-buttons').on('click', 'button', function() {
         var preset = $(this).data('dns');
         apiCall({ action: 'set_dns', preset: preset }, function(err, res) {
-            toast((!err && res && res.ok) ? ('DNS switched to ' + preset.toUpperCase()) : 'DNS switch failed', !!(err || !res || !res.ok));
+            if (!err && res && res.ok) {
+                var msg = 'DNS switched to ' + preset.toUpperCase();
+                if (res.dns_check === 'unverified') msg += ' (resolution unverified / offline)';
+                toast(msg);
+            } else {
+                toast((res && res.err) || 'DNS switch failed', true);
+            }
             refreshStatus(true);
         });
     });
 
-    $('#chk-watchdog').on('change', function() {
-        var mode = this.checked ? 'on' : 'off';
+    $('#wd-buttons').on('click', 'button', function() {
+        var mode = $(this).data('wd');
+        if (mode === 'reconnect' && !confirm('Enable Auto-Reconnect? Test "Monitor Only" first to verify ICMP/HTTPS checks on your ISP.')) return;
         apiCall({ action: 'toggle_watchdog', mode: mode }, function(err, res) {
-            toast((!err && res && res.ok) ? ('WAN Watchdog turned ' + mode.toUpperCase()) : ((res && res.err) || 'Watchdog update failed'), !!(err || !res || !res.ok));
+            toast((!err && res && res.ok) ? ('WAN Watchdog set to ' + mode.toUpperCase()) : ((res && res.err) || 'Watchdog update failed'), !!(err || !res || !res.ok));
+            refreshStatus(true);
+        });
+    });
+
+    function saveGsheet() {
+        var enabled = $('#chk-gsheet').is(':checked') ? '1' : '0';
+        var url = $.trim($('#gs-url').val());
+        var secret = $.trim($('#gs-secret').val());
+        apiCall({ action: 'set_gsheet', enabled: enabled, url: url, secret: secret }, function(err, res) {
+            if (!err && res && res.ok) {
+                $('#gs-secret').val('');
+                toast('Google Sheets Sync saved');
+            } else {
+                toast((res && res.err) || 'Failed to save Google Sheets config', true);
+            }
+            refreshStatus(true);
+        });
+    }
+
+    $('#btn-gs-save').on('click', saveGsheet);
+    $('#chk-gsheet').on('change', saveGsheet);
+
+    $('#btn-gs-test').on('click', function() {
+        toast('Pushing queued samples to Google Sheets...');
+        apiCall({ action: 'test_gsheet' }, function(err, res) {
+            if (!err && res && res.ok) {
+                toast('Synced ' + (res.sent || 0) + ' sample(s) to Google Sheets');
+            } else {
+                toast((res && res.err) || 'Sync failed', true);
+            }
             refreshStatus(true);
         });
     });
@@ -530,7 +593,12 @@ local ver = require("xiaoqiang.XQVersion").webVersion
         var host = $.trim($('#diag-host-input').val()) || '94.140.14.14';
         showDiagOut('Pinging ' + host + '...');
         apiCall({ action: 'diag', kind: 'ping', target: host }, function(err, res) {
-            showDiagOut((!err && res && res.ok) ? res.out : ((res && res.err) || 'Ping failed'));
+            if (!err && res) {
+                var tag = res.ok ? '[OK]' : '[FAIL]';
+                showDiagOut(tag + '\n' + (res.out || res.err || 'No output'));
+            } else {
+                showDiagOut('[FAIL] Request error');
+            }
         });
     });
 
@@ -538,18 +606,30 @@ local ver = require("xiaoqiang.XQVersion").webVersion
         var domain = $.trim($('#diag-host-input').val()) || 'doubleclick.net';
         showDiagOut('Testing DNS resolution for ' + domain + '...');
         apiCall({ action: 'diag', kind: 'dns_test', target: domain }, function(err, res) {
-            showDiagOut((!err && res && res.ok) ? res.out : ((res && res.err) || 'DNS test failed'));
+            if (!err && res) {
+                var tag = res.status === 'ok' ? '[RESOLVED]' : '[BLOCKED / NXDOMAIN / FAIL]';
+                showDiagOut(tag + '\n' + (res.out || res.err || 'No output'));
+            } else {
+                showDiagOut('[FAIL] Request error');
+            }
         });
     });
 
     $('#btn-diag-ip').on('click', function() {
-        showDiagOut('Checking WAN & Public IP...');
+        showDiagOut('Checking WAN & Public IP (via api.ipify.org)...');
         apiCall({ action: 'diag', kind: 'public_ip' }, function(err, res) {
-            if (!err && res && res.ok) {
-                var cgnatTxt = res.cgnat === 'yes' ? 'YES (Behind CGNAT / Upstream Router)' : (res.cgnat === 'no' ? 'NO (Direct Public IP)' : 'Unknown');
-                showDiagOut('Router WAN IP : ' + res.wan_ip + '\nPublic IP     : ' + res.pub_ip + '\nCGNAT Status  : ' + cgnatTxt);
+            if (!err && res) {
+                var natLabels = {
+                    direct_public: 'Direct Public IP (No NAT)',
+                    cgnat: 'CGNAT (RFC 6598: 100.64.0.0/10)',
+                    private_nat: 'Private IP (Behind Upstream Modem/Router)',
+                    different_nat: 'Upstream NAT / Different Egress Route',
+                    unknown: 'Unknown'
+                };
+                var tag = res.ok ? '[OK]' : '[FAIL]';
+                showDiagOut(tag + '\nRouter WAN IP : ' + (res.wan_ip || 'N/A') + '\nPublic IP     : ' + (res.pub_ip || 'Unavailable') + '\nNAT Analysis  : ' + (natLabels[res.nat_type] || 'Unknown'));
             } else {
-                showDiagOut((res && res.err) || 'Public IP check failed');
+                showDiagOut('[FAIL] Public IP check failed');
             }
         });
     });

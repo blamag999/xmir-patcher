@@ -147,3 +147,28 @@ Mốc đối chiếu là tài liệu gốc ở commit `2329680` và ảnh firmwa
 - Bỏ **Adblock DNS Lite** (tiết kiệm RAM khi đã dùng AdGuard DNS); thêm nút **AdGuard (`94.140.14.14`)** vào Quick DNS Switcher.
 - Bổ sung 3 tiện ích nhẹ mới: **WAN Watchdog (Auto-Reconnect)**, **Quick Network Diagnostics** (`Ping`, `Test DNS Block`, `Check Public IP / CGNAT`) và **Download Config Backup (`.tar.gz`)**.
 - Cập nhật `lang_uninstall.sh` để xóa luôn lịch cron `watchdog_tick` khi gỡ cài đặt.
+
+### 29/11/2026 — Vá 5 điểm P1/P2 & Tích hợp Google Sheets Cloud Dashboard (0 ghi NAND)
+
+- **P1 Watchdog:** Nâng cấp lên 3 chế độ (`OFF` / `Monitor Only` / `Auto-Reconnect`), thêm khóa chống chạy đè (`/tmp/xmir_watchdog.lock`), bỏ qua ở chế độ AP/Mesh và khi WAN bị tắt thủ công, kết hợp phép thử **ICMP + HTTPS**, kiểm tra mã thoát `down/up` và cho phép 1 lần thử lại chỉ với `up` nếu `up` lỗi thay vì khóa 60 phút.
+- **P1 Backup:** Dùng tệp tạm riêng với `umask 077`, kiểm tra mã thoát `tar`, stream theo khối 4KB, đặt `Cache-Control: no-store` và hiển thị cảnh báo tệp có chứa mật khẩu Wi-Fi/WAN.
+- **P2 Diagnostics:** Trả trạng thái `[OK]`/`[FAIL]` theo mã thoát thật, phân biệt CGNAT (`100.64.0.0/10`) với Private IP (`10/8`, `172.16/12`, `192.168/16`), ghi rõ dùng `api.ipify.org`.
+- **P2 DNS & Nâng cấp:** Dọn tệp Adblock Lite cũ trong `lang_install.sh`, kiểm tra mã thoát `dnsmasq restart` kèm kiểm tra mềm phân giải DNS.
+- **Google Sheets Cloud Sync + HTML Dashboard:** Thêm đồng bộ 30 phút/lô (lấy mẫu 5 phút trên RAM, 48 request HTTPS/ngày, **không cần OAuth**, **0 ghi NAND cho lịch sử**) và cung cấp sẵn [`google_dashboard/Code.gs`](google_dashboard/Code.gs) + [`google_dashboard/Dashboard.html`](google_dashboard/Dashboard.html).
+
+---
+
+## 7. Hướng dẫn cài đặt Google Sheets + Apps Script HTML Dashboard (3 bước)
+
+1. Tạo một file **Google Sheets** trống mới → chọn menu **Extensions → Apps Script**.
+2. Dán nội dung [`google_dashboard/Code.gs`](google_dashboard/Code.gs) vào `Code.gs` (đổi `SECRET_TOKEN` thành chuỗi bí mật của bạn). Bấm dấu `+` bên mục Files → chọn **HTML** → đặt tên `Dashboard` → dán nội dung [`google_dashboard/Dashboard.html`](google_dashboard/Dashboard.html).
+   - *(Tùy chọn)* Vào mục **Triggers** (biểu tượng đồng hồ) → thêm trigger chạy hàm `pruneOldRawSamples` mỗi ngày lúc 03:00 để tự dọn mẫu thô quá 7 ngày (bảng tổng hợp Ngày/Tháng vẫn giữ vĩnh viễn).
+3. Bấm **Deploy → New deployment → Web app**:
+   - **Execute as:** `Me`
+   - **Who has access:** `Anyone`
+   - Bấm **Deploy** → copy URL dạng `https://script.google.com/macros/s/.../exec`.
+4. Vào **Custom Panel** trên CR8806 → mục **Google Sheets Cloud Sync** → dán URL + nhập `Secret token` → bật công tắc → bấm **Save** → bấm **Push Now** để kiểm tra.
+5. Mở Dashboard từ điện thoại hoặc máy tính bất kỳ lúc nào qua đường dẫn:
+   ```text
+   https://script.google.com/macros/s/.../exec?token=SECRET_TOKEN_CUA_BAN
+   ```

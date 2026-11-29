@@ -1,0 +1,170 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Xiaomi CR8806 Cloud Dashboard</title>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+  <style>
+    * { box-sizing: border-box; }
+    body { margin: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; background: #0f172a; color: #e2e8f0; }
+    .wrap { max-width: 1120px; margin: 0 auto; padding: 20px 16px 40px; }
+    .hd { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px; margin-bottom: 20px; }
+    .hd h1 { margin: 0; font-size: 22px; color: #f8fafc; }
+    .badge { display: inline-block; padding: 5px 12px; border-radius: 999px; font-size: 13px; font-weight: 600; }
+    .badge.on { background: #14532d; color: #86efac; }
+    .badge.off { background: #7f1d1d; color: #fca5a5; }
+    .grid-4 { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 14px; margin-bottom: 18px; }
+    .grid-2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); gap: 16px; margin-bottom: 18px; }
+    .card { background: #1e293b; border: 1px solid #334155; border-radius: 10px; padding: 16px; }
+    .card h2 { margin: 0 0 12px; font-size: 15px; color: #94a3b8; font-weight: 600; text-transform: uppercase; letter-spacing: 0.4px; }
+    .kpi-label { font-size: 12px; color: #94a3b8; text-transform: uppercase; margin-bottom: 6px; }
+    .kpi-val { font-size: 24px; font-weight: 700; color: #f8fafc; }
+    .kpi-sub { font-size: 12px; color: #94a3b8; margin-top: 4px; }
+    table { width: 100%; border-collapse: collapse; font-size: 13px; }
+    th, td { padding: 8px 10px; text-align: left; border-bottom: 1px solid #334155; }
+    th { color: #94a3b8; font-weight: 600; }
+    tr:last-child td { border-bottom: none; }
+    canvas { max-height: 260px; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <div class="hd">
+      <h1>Xiaomi CR8806 Cloud Dashboard</h1>
+      <span id="status-badge" class="badge off">Checking...</span>
+    </div>
+
+    <div class="grid-4">
+      <div class="card">
+        <div class="kpi-label">This Month Traffic</div>
+        <div class="kpi-val" id="kpi-month">-- GB</div>
+        <div class="kpi-sub" id="kpi-month-sub">--</div>
+      </div>
+      <div class="card">
+        <div class="kpi-label">Today Traffic</div>
+        <div class="kpi-val" id="kpi-today">-- GB</div>
+        <div class="kpi-sub" id="kpi-today-sub">--</div>
+      </div>
+      <div class="card">
+        <div class="kpi-label">CPU / RAM / Temp</div>
+        <div class="kpi-val" id="kpi-hw" style="font-size:20px;">--</div>
+        <div class="kpi-sub" id="kpi-hw-sub">--</div>
+      </div>
+      <div class="card">
+        <div class="kpi-label">WAN IP &amp; Uptime</div>
+        <div class="kpi-val" id="kpi-wan" style="font-size:18px;">--</div>
+        <div class="kpi-sub" id="kpi-uptime">--</div>
+      </div>
+    </div>
+
+    <div class="grid-2">
+      <div class="card">
+        <h2>Daily Traffic (Last 30 Days - GB)</h2>
+        <canvas id="chart-daily"></canvas>
+      </div>
+      <div class="card">
+        <h2>Monthly Traffic (GB)</h2>
+        <canvas id="chart-monthly"></canvas>
+      </div>
+    </div>
+
+    <div class="grid-2">
+      <div class="card">
+        <h2>CPU / RAM / Temp Trend (Recent)</h2>
+        <canvas id="chart-hw"></canvas>
+      </div>
+      <div class="card">
+        <h2>Monthly Summary Table</h2>
+        <table>
+          <thead><tr><th>Month</th><th>Download</th><th>Upload</th><th>Total</th></tr></thead>
+          <tbody id="tbl-monthly"><tr><td colspan="4">No data yet</td></tr></tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    var DATA = <?!= initialData ?>;
+
+    function fmtUptime(s) {
+      s = Number(s) || 0;
+      var d = Math.floor(s / 86400), h = Math.floor((s % 86400) / 3600), m = Math.floor((s % 3600) / 60);
+      return (d > 0 ? d + 'd ' : '') + h + 'h ' + m + 'm';
+    }
+
+    (function render() {
+      var l = DATA.latest;
+      var badge = document.getElementById('status-badge');
+      if (l) {
+        badge.textContent = (l.online ? 'ONLINE' : 'OFFLINE') + ' · Last seen ' + l.age_min + 'm ago (' + l.iso + ')';
+        badge.className = 'badge ' + (l.online ? 'on' : 'off');
+        document.getElementById('kpi-hw').textContent = l.cpu + '% · ' + l.ram_pct + '% · ' + l.temp_c + '°C';
+        document.getElementById('kpi-hw-sub').textContent = 'Clients: ' + l.clients + ' · Iface: ' + l.iface;
+        document.getElementById('kpi-wan').textContent = l.wan_ip || 'N/A';
+        document.getElementById('kpi-uptime').textContent = 'Uptime: ' + fmtUptime(l.uptime);
+      } else {
+        badge.textContent = 'WAITING FOR FIRST SYNC';
+      }
+
+      var mList = DATA.monthlyList || [];
+      if (mList.length > 0) {
+        var curM = mList[mList.length - 1];
+        document.getElementById('kpi-month').textContent = curM.total_gb.toFixed(2) + ' GB';
+        document.getElementById('kpi-month-sub').textContent = curM.month + ' · ↓ ' + curM.rx_gb.toFixed(2) + ' GB · ↑ ' + curM.tx_gb.toFixed(2) + ' GB';
+        var html = '';
+        for (var i = mList.length - 1; i >= 0; i--) {
+          var m = mList[i];
+          html += '<tr><td>' + m.month + '</td><td>' + m.rx_gb.toFixed(2) + ' GB</td><td>' + m.tx_gb.toFixed(2) + ' GB</td><td><strong>' + m.total_gb.toFixed(2) + ' GB</strong></td></tr>';
+        }
+        document.getElementById('tbl-monthly').innerHTML = html;
+      }
+
+      var dList = DATA.dailyList || [];
+      if (dList.length > 0) {
+        var curD = dList[dList.length - 1];
+        document.getElementById('kpi-today').textContent = curD.total_gb.toFixed(2) + ' GB';
+        document.getElementById('kpi-today-sub').textContent = curD.date + ' · ↓ ' + curD.rx_gb.toFixed(2) + ' GB · ↑ ' + curD.tx_gb.toFixed(2) + ' GB';
+      }
+
+      new Chart(document.getElementById('chart-daily'), {
+        type: 'bar',
+        data: {
+          labels: dList.map(function(x) { return x.date.slice(5); }),
+          datasets: [
+            { label: 'Download (GB)', data: dList.map(function(x) { return x.rx_gb; }), backgroundColor: '#3b82f6' },
+            { label: 'Upload (GB)',   data: dList.map(function(x) { return x.tx_gb; }), backgroundColor: '#10b981' }
+          ]
+        },
+        options: { responsive: true, scales: { x: { stacked: true }, y: { stacked: true } } }
+      });
+
+      new Chart(document.getElementById('chart-monthly'), {
+        type: 'bar',
+        data: {
+          labels: mList.map(function(x) { return x.month; }),
+          datasets: [
+            { label: 'Download (GB)', data: mList.map(function(x) { return x.rx_gb; }), backgroundColor: '#6366f1' },
+            { label: 'Upload (GB)',   data: mList.map(function(x) { return x.tx_gb; }), backgroundColor: '#22c55e' }
+          ]
+        },
+        options: { responsive: true, scales: { x: { stacked: true }, y: { stacked: true } } }
+      });
+
+      var trend = DATA.rawTrend || [];
+      new Chart(document.getElementById('chart-hw'), {
+        type: 'line',
+        data: {
+          labels: trend.map(function(x) { return x.time; }),
+          datasets: [
+            { label: 'CPU %',  data: trend.map(function(x) { return x.cpu; }),  borderColor: '#38bdf8', tension: 0.25 },
+            { label: 'RAM %',  data: trend.map(function(x) { return x.ram; }),  borderColor: '#a78bfa', tension: 0.25 },
+            { label: 'Temp °C',data: trend.map(function(x) { return x.temp; }), borderColor: '#f59e0b', tension: 0.25 }
+          ]
+        },
+        options: { responsive: true }
+      });
+    })();
+  </script>
+</body>
+</html>

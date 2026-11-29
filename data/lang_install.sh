@@ -72,6 +72,11 @@ if [ -d /tmp/custom_ui ]; then
 	mv -f /tmp/custom_ui/* $DIR_PATCH/custom_ui/ 2>/dev/null
 	rm -rf /tmp/custom_ui
 	chmod +x $DIR_PATCH/custom_ui/*.sh 2>/dev/null
+	# Clean legacy Adblock Lite files from earlier versions on in-place upgrade
+	if [ -f /tmp/dnsmasq.d/xmir_adblock.conf ] || [ -f /data/xmir_custom/adblock.conf ]; then
+		rm -f /tmp/dnsmasq.d/xmir_adblock.conf /data/xmir_custom/adblock.conf
+		/etc/init.d/dnsmasq restart >/dev/null 2>&1
+	fi
 	if [ -f /etc/crontabs/root ] && ! grep -q "traffic_stat.sh" /etc/crontabs/root; then
 		echo "*/5 * * * * $DIR_PATCH/custom_ui/traffic_stat.sh tick >/dev/null 2>&1" >> /etc/crontabs/root
 		/etc/init.d/cron reload >/dev/null 2>&1 || /etc/init.d/cron restart >/dev/null 2>&1

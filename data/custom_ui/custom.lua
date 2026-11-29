@@ -16,21 +16,35 @@ end
 
 function action_backup()
 	local http = require("luci.http")
-	local tmp = "/tmp/cr8806-config-backup.tar.gz"
-	os.execute("tar -czf " .. tmp .. " /etc/config /data/xmir_custom 2>/dev/null")
-	local f = io.open(tmp, "rb")
-	if not f then
+	math.randomseed(os.time())
+	local tmp = string.format("/tmp/cr8806-bkp-%d-%d.tar.gz", os.time(), math.random(10000, 99999))
+	local rc = os.execute("umask 077 && tar -czf " .. tmp .. " /etc/config /data/xmir_custom 2>/dev/null")
+	if rc ~= 0 and rc ~= true then
+		os.remove(tmp)
 		http.status(500, "Backup failed")
 		http.prepare_content("text/plain")
-		http.write("Failed to create config backup archive")
+		http.write("Failed to create config backup archive (tar error)")
 		return
 	end
-	local data = f:read("*a")
-	f:close()
-	os.remove(tmp)
+	local f = io.open(tmp, "rb")
+	if not f then
+		os.remove(tmp)
+		http.status(500, "Backup failed")
+		http.prepare_content("text/plain")
+		http.write("Failed to open config backup archive")
+		return
+	end
+	http.header("Cache-Control", "no-store, no-cache, must-revalidate")
+	http.header("Pragma", "no-cache")
 	http.header("Content-Disposition", 'attachment; filename="cr8806-config-backup.tar.gz"')
 	http.prepare_content("application/gzip")
-	http.write(data)
+	while true do
+		local chunk = f:read(4096)
+		if not chunk then break end
+		http.write(chunk)
+	end
+	f:close()
+	os.remove(tmp)
 end
 
 local function write_raw_json(str)
@@ -40,6 +54,10 @@ local function write_raw_json(str)
 	else
 		luci.http.write('{"ok":false,"err":"empty response"}')
 	end
+end
+
+local function shell_quote(s)
+	return "'" .. tostring(s or ""):gsub("'", "'\\''") .. "'"
 end
 
 local function send_wol(mac)
@@ -115,11 +133,32 @@ function action_api()
 
 	if act == "toggle_watchdog" then
 		local mode = http.formvalue("mode") or ""
-		if mode ~= "on" and mode ~= "off" then
+		if mode ~= "off" and mode ~= "monitor" and mode ~= "reconnect" then
 			write_raw_json('{"ok":false,"err":"invalid watchdog mode"}')
 			return
 		end
 		write_raw_json(sys.exec(CTL_SH .. " toggle_watchdog " .. mode))
+		return
+	end
+
+	if act == "set_gsheet" then
+		local enabled = http.formvalue("enabled") or "0"
+		local url = http.formvalue("url") or ""
+		local secret = http.formvalue("secret") or ""
+		if enabled ~= "0" and enabled ~= "1" then
+			write_raw_json('{"ok":false,"err":"invalid enabled flag"}')
+			return
+		end
+		if url ~= "" and not url:match("^https://script%.google%.com/macros/s/[A-Za-z0-9_%-]+/exec$") then
+			write_raw_json('{"ok":false,"err":"Invalid Google Apps Script Web App URL"}')
+			return
+		end
+		write_raw_json(sys.exec(CTL_SH .. " set_gsheet " .. enabled .. " " .. shell_quote(url) .. " " .. shell_quote(secret)))
+		return
+	end
+
+	if act == "test_gsheet" then
+		write_raw_json(sys.exec(CTL_SH .. " test_gsheet"))
 		return
 	end
 
