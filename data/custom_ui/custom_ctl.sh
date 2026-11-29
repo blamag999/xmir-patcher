@@ -844,7 +844,7 @@ do_apply_boot() {
 	[ -x "$TRAFFIC_SH" ] && "$TRAFFIC_SH" tick >/dev/null 2>&1
 }
 
-do_status() {
+system_status_json() {
 	# 1. CPU % (1s sample from /proc/stat)
 	read _ u1 n1 s1 i1 w1 irq1 sirq1 _ < /proc/stat
 	sleep 1 2>/dev/null || true
@@ -887,6 +887,20 @@ do_status() {
 	# 4. NSS / ECM Offload status
 	local nss_on=0
 	lsmod 2>/dev/null | grep -qE '^(ecm|qca_nss_drv|shortcut_fe) ' && nss_on=1
+
+	printf '{"cpu":%s,"load":"%s","uptime":%s,"mem_total":%s,"mem_used":%s,"mem_cached":%s,"mem_free":%s,"temp":"%s","nss":%s}' \
+		"${cpu_pct:-0}" "$loadavg" "${uptime_s:-0}" "$mem_total" "$mem_used" "$mem_cached" "$mem_free" "$temp_c" "$nss_on"
+}
+
+do_status() {
+	local scope="$1" system_json='{}'
+	if [ "$scope" != "settings" ]; then
+		system_json=$(system_status_json)
+		if [ "$scope" = "system" ]; then
+			printf '{"ok":true,"sys":%s}\n' "$system_json"
+			return
+		fi
+	fi
 
 	# 5. Services status (1 = ON/enabled, 0 = OFF/blocked)
 	local st_telemetry=1
@@ -1031,11 +1045,10 @@ do_status() {
 
 	# 7. Traffic JSON
 	local traffic_json='{}'
-	[ -x "$TRAFFIC_SH" ] && traffic_json=$("$TRAFFIC_SH" json 2>/dev/null)
+	[ "$scope" = "settings" ] || { [ -x "$TRAFFIC_SH" ] && traffic_json=$("$TRAFFIC_SH" json 2>/dev/null); }
 	[ -z "$traffic_json" ] && traffic_json='{}'
 
-	printf '{"ok":true,"sys":{"cpu":%s,"load":"%s","uptime":%s,"mem_total":%s,"mem_used":%s,"mem_cached":%s,"mem_free":%s,"temp":"%s","nss":%s},' \
-		"${cpu_pct:-0}" "$loadavg" "${uptime_s:-0}" "$mem_total" "$mem_used" "$mem_cached" "$mem_free" "$temp_c" "$nss_on"
+	printf '{"ok":true,"sys":%s,' "$system_json"
 	printf '"services":{"mihome":%s,"telemetry":%s,"isp_bloat":%s,"ota":%s,"plugincenter":%s,"mobile_accel":%s,"telnet":%s,"pppoe_server":%s,"smartcontroller":%s,"miot_wifi":%s,"upnp":%s,"igmpproxy":%s,"front_led":%s,"ssh":%s},' \
 		"$st_mihome" "$st_telemetry" "$st_isp" "$st_ota" "$st_plugin" "$st_accel" "$st_telnet" "$st_pppoe" "$st_smart" "$st_miot" "$st_upnp" "$st_igmp" "$st_led" "$st_ssh"
 	printf '"service_details":{"telemetry":{"boot":%s,"proc":null,"bind":null,"cron":null},"isp_bloat":{"boot":%s,"proc":%s,"bind":null,"cron":null},"ota":{"boot":%s,"proc":null,"bind":null,"cron":%s},"plugincenter":{"boot":%s,"proc":%s,"bind":null,"cron":null},"mobile_accel":{"boot":%s,"proc":null,"bind":null,"cron":%s},"telnet":{"boot":%s,"proc":%s,"bind":%s,"cron":null},"pppoe_server":{"boot":%s,"proc":%s,"bind":null,"cron":null},"smartcontroller":{"boot":%s,"proc":%s,"bind":null,"cron":%s},"miot_wifi":{"boot":%s,"proc":null,"bind":null,"cron":null},"upnp":{"boot":%s,"proc":%s,"bind":null,"cron":null},"igmpproxy":{"boot":%s,"proc":%s,"bind":null,"cron":null},"front_led":{"boot":%s,"proc":null,"bind":null,"cron":null},"ssh":{"boot":%s,"proc":%s,"bind":%s,"cron":null}},' \
@@ -1049,6 +1062,8 @@ do_status() {
 
 case "$1" in
 	status)               do_status ;;
+	panel_system)         do_status system ;;
+	panel_settings)       do_status settings ;;
 	toggle_service|restore_service|apply_recommended|restore_services) do_service_action "$@" ;;
 	set_dns)              do_set_dns "$2" ;;
 	toggle_watchdog)      do_toggle_watchdog "$2" ;;

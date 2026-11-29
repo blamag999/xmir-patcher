@@ -556,7 +556,7 @@ local function send_wol(mac)
 	return true, "Wake-on-LAN packet sent to " .. mac
 end
 
-local function effective_network(sys)
+local function effective_network(sys, overview)
 	local fs = require("nixio.fs")
 	local uci = require("luci.model.uci").cursor()
 	local sections = {}
@@ -624,6 +624,17 @@ local function effective_network(sys)
 			if ip then mark(servers, ip) end
 		end)
 	end
+	if overview then
+		local default_route = first(exec("ip -4 route show default")) or first(exec("ip -6 route show default"))
+		local traffic = json(TRAFFIC_SH .. " json")
+		return {
+			ok = true,
+			wan_interface = default_route and default_route:match("%f[%w]dev%s+(%S+)") or nil,
+			dns = table.concat(servers, ", "),
+			month = traffic.month
+		}
+	end
+
 	local function dns_options_lan(options)
 		for _, option in ipairs(list(options)) do
 			local value = option:match("^6,(.+)") or option:match("^option:dns%-server,(.+)")
@@ -763,8 +774,13 @@ function action_api()
 	local sys = require("luci.sys")
 	local act = http.formvalue("action") or "status"
 
-	if act == "status" then
-		write_raw_json(sys.exec(CTL_SH .. " status"))
+	if act == "panel_overview" then
+		http.write_json(effective_network(sys, true))
+		return
+	end
+
+	if act == "status" or act == "panel_system" or act == "panel_settings" then
+		write_raw_json(sys.exec(CTL_SH .. " " .. act))
 		return
 	end
 
