@@ -76,8 +76,8 @@ function action_api()
 		return
 	end
 
-	if act == "apply_recommended" then
-		write_raw_json(sys.exec(CTL_SH .. " apply_recommended"))
+	if act == "apply_recommended" or act == "restore_services" then
+		write_raw_json(sys.exec(CTL_SH .. " " .. act))
 		return
 	end
 

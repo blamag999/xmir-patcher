@@ -13,6 +13,15 @@ TARGET2_DIR=/usr/lib/lua/luci
 MIRROR2_DIR=/tmp/_usr_lib_lua_luci
 SYNCOBJECT2=$MIRROR2_DIR.sync
 
+# Keep the panel and its recovery command available if restoration fails.
+if [ -d /data/xmir_custom/service-backup ]; then
+	if [ ! -x "$DIR_PATCH/custom_ui/custom_ctl.sh" ] ||
+	   ! "$DIR_PATCH/custom_ui/custom_ctl.sh" restore_services; then
+		echo "Service restore failed. Retry restoration before uninstalling." >&2
+		exit 1
+	fi
+fi
+
 if [ -d $DIR_BACKUP ]; then
 	if [ -f $DIR_BACKUP/fw_stable ]; then
 		sed -i "s/option CHANNEL 'release'/option CHANNEL 'stable'/g" /usr/share/xiaoqiang/xiaoqiang_version
@@ -47,7 +56,7 @@ rm -rf $DIR_BACKUP
 rm -rf $DIR_PATCH/custom_ui
 rm -f $DIR_PATCH/lang_patch.sh
 rm -f $DIR_PATCH/base.*.lmo
-rm -f /etc/dnsmasq.d/xmir_dns.conf /etc/dnsmasq.d/xmir_privacy.conf /tmp/dnsmasq.d/xmir_adblock.conf
+rm -f /etc/dnsmasq.d/xmir_dns.conf /etc/dnsmasq.d/xmir_privacy.conf /tmp/dnsmasq.d/xmir_adblock.conf /tmp/dnsmasq.d/xmir_dns.conf /tmp/dnsmasq.d/xmir_privacy.conf
 rm -f $INST_FLAG_FN
 rm -f $SYNCOBJECT1
 rm -f $SYNCOBJECT2

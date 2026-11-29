@@ -58,17 +58,17 @@ Bản cập nhật này giải quyết 2 mục tiêu chính trên firmware gốc
 
 ### 3.3. Privacy, Security & Service Manager
 - **Xiaomi Home Remote Access (Được bảo vệ):** Giữ nguyên `messagingagent.sh`, `xq_info_sync_mqtt` và các tên miền `api.miwifi.com`, `broker.miwifi.com`, `app.miwifi.com`.
-- **Nút tối ưu 1 chạm (`Apply Recommended Optimization`):** Tắt toàn bộ **Nhóm A** bên dưới:
+- **Nút tối ưu 1 chạm (`Apply Recommended Optimization`):** Tắt toàn bộ **Nhóm A** bên dưới. Xem cách hoàn tác ở mục 5.
 
 | Nhóm | Công tắc | Thành phần tác động | Khuyến nghị |
 | :---: | :--- | :--- | :---: |
-| **A** | `Xiaomi Telemetry & Log` | `milog` + chặn `log.miwifi.com`, `s.miwifi.com`, `tracking.miui.com`, `data.mistat.xiaomi.com` + tắt cloud URL check | **TẮT** |
+| **A** | `Xiaomi Telemetry & Log` | Chặn `log.miwifi.com`, `s.miwifi.com`, `tracking.miui.com`, `data.mistat.xiaomi.com` | **TẮT** |
 | **A** | `China ISP Agents` | `CuInformLoad` (China Mobile DPI), `wolink` (Unicom), `elink` (Telecom) | **TẮT** |
 | **A** | `Auto OTA Updates` | `otapred`, `cron_fixup` và lịch cron `otapredownload` lúc 3–5h sáng | **TẮT** |
 | **A** | `Plugin Center chroot` | `plugincenter` & `plugin_start_script.sh` | **TẮT** |
 | **A** | `Mobile Game Accel` | `mobile_accel` & lịch cron 3 phút/lần `mobile_accel.sh` | **TẮT** |
-| **A** | `Telnet Daemon` | `telnet` | **TẮT** |
-| **A** | `PPPoE Relay Server` | `pppoe-server` | **TẮT** |
+| **B** | `Telnet Daemon` | `telnet` | **TẮT** |
+| **B** | `PPPoE Relay Server` | `pppoe-server` | **TẮT** |
 | **B** | `Smart Scene Cron` | `smartcontroller` & lịch cron 1 phút/lần `startscene_crontab.lua` | Tùy nhu cầu |
 | **B** | `Hidden MIoT Wi-Fi` | Mạng ẩn `wl13` (`192.168.32.1` / `miot`) | Tùy nhu cầu |
 | **B** | `UPnP (miniupnpd)` | `miniupnpd` | Tùy nhu cầu |
@@ -94,6 +94,46 @@ Bản cập nhật này giải quyết 2 mục tiêu chính trên firmware gốc
 4. Chọn **`5 - Install EN/RU languages`**.
 5. Mở trình duyệt vào `http://192.168.31.1` → đăng nhập → chọn tab **Custom Panel**.
 
-### Gỡ bỏ hoàn toàn (quay về nguyên bản)
+### Gỡ gói ngôn ngữ và Custom Panel
 - Chạy `run.bat` / `run.sh` → chọn **`8`** → **`5 - Uninstall EN/RU languages`**, sau đó chọn **`9 - Reboot device`**.
-- Toàn bộ cấu hình dữ liệu lưu riêng nằm tại `/data/xmir_custom/` (có thể xóa thủ công qua SSH bằng `rm -rf /data/xmir_custom` nếu không muốn giữ lịch sử lưu lượng).
+- Chỉ dọn dữ liệu tại `/data/xmir_custom/` sau khi gỡ thành công và xác nhận các dịch vụ đã trở về trạng thái mong muốn. Thư mục này chứa cả bản lưu để hoàn tác và lịch sử lưu lượng.
+
+## 5. Cấu hình giảm kết nối nền và hoàn tác
+
+Trên CR8806 ROM `6.2.33`, **Apply Recommended Optimization** tắt ba agent nhà mạng (CuInformLoad, wolink, elink), Plugin Center, Mobile Game Accel và OTA tự động. Cấu hình chặn bốn tên miền telemetry nêu ở mục 3.3 qua DNS của router. Công tắc telemetry hiện chỉ quản lý quy tắc DNS, giữ nguyên cơ chế bảo vệ URL và hook đồng bộ log của firmware. Thiết bị dùng DNS riêng có thể không chịu bộ lọc này.
+
+- **Agent nhà mạng:** Tắt có thể ảnh hưởng đến cấp cấu hình hoặc hỗ trợ của nhà mạng. Panel tạm ẩn hook WAN của wolink để kết nối lại WAN không tự khởi động agent. Hoàn tác trả hook về chỗ cũ.
+- **Plugin Center và Game Accel:** Tắt làm mất chức năng của plugin và tăng tốc trò chơi tương ứng. Bật lại cho phép các tác vụ nền chạy. Nếu Game Accel còn phiên hoạt động, panel báo chưa áp dụng mục này. Hãy để phiên kết thúc rồi thử lại.
+- **OTA:** Tắt ngăn tải bản cập nhật tự động. Vào trang cập nhật để kiểm tra bản vá thủ công. Bật lại có thể cho phép tải firmware nền.
+- **Xiaomi Home:** Kiểm tra xem trạng thái và gửi lệnh qua 4G/5G sau khi áp dụng và sau khi reboot. Giữ Smart Scene và MIoT nếu dùng tự động hóa hoặc ghép nối.
+- **Tùy chọn riêng:** Telnet bật sẽ mở truy cập không mã hóa. Tắt PPPoE Relay có thể ngắt máy khách dùng relay. Tắt Smart Scene có thể làm ngừng lịch tự động hóa. Tắt MIoT Wi-Fi có thể ngắt thiết bị IoT. UPnP bật cho phép thiết bị LAN mở cổng vào. Tắt IGMP Proxy có thể ngắt IPTV. Tắt LED làm mất đèn báo lỗi. Tắt SSH làm mất đường phục hồi qua terminal, vì vậy hãy kiểm tra trước rằng bạn còn truy cập Web UI qua LAN.
+
+Dùng **Restore Service Settings** để khôi phục cấu hình dịch vụ đã lưu trước lần sửa đầu tiên. Việc gỡ panel cũng thử khôi phục trước khi xóa backend. Khi hoàn tác lỗi, bản lưu được giữ lại để thử lại. Qua SSH có thể chạy:
+
+```sh
+/etc/crontabs/patches/custom_ui/custom_ctl.sh restore_services
+```
+
+Để chỉ hoàn tác bộ lọc telemetry, chạy lệnh trên với `restore_service telemetry` thay cho `restore_services`. Bản lưu nằm ở `/data/xmir_custom/service-backup`. Nếu bản cũ đã đổi cấu hình trước khi có bản lưu, mốc khôi phục là trạng thái ở lần sửa đầu tiên bằng bản mới. Nên giữ SSH hoặc Web UI qua Ethernet trong lần áp dụng đầu tiên. Đổi vùng Wi-Fi và các cờ tính năng có thể ảnh hưởng khả năng vào Web UI, nên kiểm tra từng tùy chọn qua kết nối có dây.
+
+## 6. Nhật ký thay đổi và kiểm chứng
+
+### 29/11/2026 — Gói giảm kết nối nền và hoàn tác
+
+Mốc đối chiếu là tài liệu gốc ở commit `2329680` và ảnh firmware gốc ở commit `20df8b5`. Phạm vi kiểm tra là CR8806 ROM `6.2.33`, ISPVER `6.0.16`.
+
+| Tệp | Thay đổi |
+| :--- | :--- |
+| [`custom_ctl.sh`](data/custom_ui/custom_ctl.sh) | Giới hạn cấu hình khuyến nghị ở năm nhóm trong mục 5. Lưu cấu hình dịch vụ trước lần đổi đầu tiên, đánh dấu các dòng cron do panel tạm tắt và quản lý hook WAN của wolink. Khi bỏ chặn telemetry, dọn cả tệp nguồn và bản sao đang dùng của dnsmasq. Trả tên mục cần kiểm tra nếu áp dụng hoặc hoàn tác thất bại. |
+| [`custom.htm`](data/custom_ui/custom.htm) và [`custom.lua`](data/custom_ui/custom.lua) | Thêm nút **Restore Service Settings**, đưa Telnet và PPPoE Relay vào nhóm tùy chọn, bổ sung tác dụng và rủi ro của từng công tắc. |
+| [`lang_uninstall.sh`](data/lang_uninstall.sh) và [`install_lang.py`](install_lang.py) | Thử hoàn tác cấu hình dịch vụ trước khi gỡ. Nếu bước này lỗi, giữ backend và bản lưu để thử lại. Trình cài đặt báo lỗi khi script trên router trả mã thoát khác 0. |
+
+**Đã kiểm chứng ngoại tuyến.** Ảnh gốc khớp SHA-256. Kiểm tra cú pháp shell, JavaScript và Python đạt. Mô phỏng đạt các trường hợp một dịch vụ lỗi giữa chừng, áp dụng lặp lại, khôi phục OTA và cron, trả lại hook WAN, gỡ quy tắc telemetry khỏi cấu hình DNS đang dùng và hoàn tác lặp lại.
+
+**Cần nghiệm thu trên CR8806 thật**
+
+- [ ] Trước khi áp dụng, xác nhận có thể vào Web UI qua Ethernet và lưu trạng thái dịch vụ hiện tại để đối chiếu.
+- [ ] Sau khi áp dụng, kiểm tra Xiaomi Home xem được trạng thái và gửi lệnh qua 4G/5G.
+- [ ] Sau khi kết nối lại WAN và khởi động lại, xác nhận ba agent vẫn tắt, lịch OTA và Game Accel vẫn bị vô hiệu hóa, DNS thông thường vẫn hoạt động.
+- [ ] Thử **Restore Service Settings** hoặc lệnh SSH ở mục 5. Đối chiếu cấu hình dịch vụ, cron, hook WAN và DNS với trạng thái trước khi áp dụng.
+- [ ] Thử gỡ qua menu sau khi xác nhận hoàn tác thành công. Kiểm tra Xiaomi Home và đường quản trị LAN sau khi khởi động lại.

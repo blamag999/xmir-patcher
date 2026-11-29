@@ -227,7 +227,9 @@ print("All files uploaded!")
 
 print("Run scripts...")
 run_script = fn_remote_i if action == 'install' else fn_remote_u
-gw.run_cmd(f"chmod +x {run_script} ; {run_script}", timeout = 17)
+run_output = gw.run_cmd(f"chmod +x {run_script} && {run_script}", timeout = 60 if action == "uninstall" else 17)
+if gw.errcode != 0:
+  die(run_output or "Language script failed. Check the router before retrying.")
 
 time.sleep(1.5)
 

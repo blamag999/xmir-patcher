@@ -53,155 +53,286 @@ reload_dnsmasq_safe() {
 	return 1
 }
 
-svc_set() {
-	local svc="$1" mode="$2"
-	[ -x "/etc/init.d/$svc" ] || return 0
-	if [ "$mode" = "off" ]; then
-		/etc/init.d/"$svc" stop >/dev/null 2>&1
-		/etc/init.d/"$svc" disable >/dev/null 2>&1
-	else
-		/etc/init.d/"$svc" enable >/dev/null 2>&1
-		/etc/init.d/"$svc" start >/dev/null 2>&1
-	fi
+SERVICE_BACKUP="$DATA_DIR/service-backup"
+CRONTAB=/etc/crontabs/root
+WOLINK_HOOK=/etc/hotplug.d/iface/99-china_unicom_wolink_restart
+WOLINK_DISABLED=/etc/hotplug.d/iface/.xmir-wolink-disabled
+SERVICES="telemetry isp_bloat ota plugincenter mobile_accel telnet pppoe_server smartcontroller miot_wifi upnp igmpproxy front_led ssh"
+RECOMMENDED="telemetry isp_bloat ota plugincenter mobile_accel"
+
+# Serialize panel changes and keep the first snapshot until it is restored.
+lock_services() {
+	umask 077
+	mkdir /tmp/xmir-service-lock || return 1
+	trap 'rmdir /tmp/xmir-service-lock' EXIT
+	trap 'exit 1' HUP INT TERM
 }
 
-cron_toggle_pattern() {
-	local pat="$1" mode="$2"
-	local cf="/etc/crontabs/root"
-	[ -f "$cf" ] || return 0
-	if [ "$mode" = "off" ]; then
-		sed -i "/${pat}/s/^[^#]/#&/" "$cf" 2>/dev/null
-	else
-		sed -i "/${pat}/s/^#//" "$cf" 2>/dev/null
-	fi
+remember() {
+	local file="$1" value="$2"
+	[ -f "$file" ] && return 0
+	printf '%s\n' "$value" > "$file.tmp" && mv -f "$file.tmp" "$file"
+}
+
+restart_cron() {
 	/etc/init.d/cron reload >/dev/null 2>&1 || /etc/init.d/cron restart >/dev/null 2>&1
 }
 
-# Toggle allowlisted services / bloatware (on = service enabled, off = service disabled/blocked)
-do_toggle_service() {
-	local name="$1" mode="$2"
-	[ "$mode" = "on" ] || [ "$mode" = "off" ] || { echo '{"ok":false,"err":"invalid mode"}'; return 1; }
-
-	case "$name" in
-		telemetry)
-			svc_set milog "$mode"
-			if [ "$mode" = "off" ]; then
-				cat <<'EOF' > "$BLK_CONF"
-address=/log.miwifi.com/0.0.0.0
-address=/s.miwifi.com/0.0.0.0
-address=/tracking.miui.com/0.0.0.0
-address=/data.mistat.xiaomi.com/0.0.0.0
-EOF
-				uci -q set security.common.malicious_url_firewall='0'
-				uci -q commit security
-			else
-				rm -f "$BLK_CONF"
-			fi
-			/etc/init.d/dnsmasq restart >/dev/null 2>&1
-			;;
-		isp_bloat)
-			svc_set CuInformLoad "$mode"
-			svc_set wolink "$mode"
-			svc_set elink "$mode"
-			if [ "$mode" = "off" ]; then
-				killall CuInformLoader wolink elink 2>/dev/null
-			fi
-			;;
-		ota)
-			svc_set cron_fixup "$mode"
-			if [ "$mode" = "off" ]; then
-				uci -q set otapred.settings.enabled='0'
-				uci -q set otapred.settings.auto='0'
-				uci -q commit otapred
-				cron_toggle_pattern "otapredownload" off
-			else
-				uci -q set otapred.settings.enabled='1'
-				uci -q commit otapred
-				cron_toggle_pattern "otapredownload" on
-			fi
-			;;
-		plugincenter)
-			svc_set plugincenter "$mode"
-			svc_set plugin_start_script.sh "$mode"
-			[ "$mode" = "off" ] && killall plugincenter 2>/dev/null
-			;;
-		mobile_accel)
-			svc_set mobile_accel "$mode"
-			cron_toggle_pattern "mobile_accel\.sh" "$mode"
-			;;
-		telnet)
-			svc_set telnet "$mode"
-			[ "$mode" = "off" ] && killall telnetd 2>/dev/null
-			;;
-		pppoe_server)
-			svc_set pppoe-server "$mode"
-			[ "$mode" = "off" ] && killall pppoe-server 2>/dev/null
-			;;
-		smartcontroller)
-			svc_set smartcontroller "$mode"
-			cron_toggle_pattern "startscene_crontab\.lua" "$mode"
-			[ "$mode" = "off" ] && killall smartcontroller 2>/dev/null
-			;;
-		miot_wifi)
-			local sec=""
-			for s in $(uci -q show wireless | awk -F'.' '/=wifi-iface/{print $2}' | awk -F'=' '{print $1}'); do
-				local ifn=$(uci -q get "wireless.${s}.ifname")
-				local net=$(uci -q get "wireless.${s}.network")
-				if [ "$ifn" = "wl13" ] || [ "$net" = "miot" ]; then
-					sec="$s"
-					break
-				fi
-			done
-			if [ -n "$sec" ]; then
-				if [ "$mode" = "off" ]; then
-					uci -q set "wireless.${sec}.disabled=1"
-					ifconfig wl13 down 2>/dev/null
-				else
-					uci -q set "wireless.${sec}.disabled=0"
-					ifconfig wl13 up 2>/dev/null
-				fi
-				uci -q commit wireless
-			fi
-			;;
-		upnp)
-			svc_set miniupnpd "$mode"
-			if [ "$mode" = "off" ]; then
-				uci -q set upnpd.config.enable_upnp='0'
-			else
-				uci -q set upnpd.config.enable_upnp='1'
-			fi
-			uci -q commit upnpd
-			;;
-		igmpproxy)
-			svc_set igmpproxy "$mode"
-			;;
-		front_led)
-			if [ "$mode" = "off" ]; then
-				xqled sys_off >/dev/null 2>&1 || true
-				for f in /sys/class/leds/*/brightness; do
-					[ -w "$f" ] && echo 0 > "$f" 2>/dev/null
-				done
-			else
-				xqled sys_ok >/dev/null 2>&1 || true
-			fi
-			;;
-		ssh)
-			svc_set dropbear "$mode"
-			;;
-		*)
-			echo '{"ok":false,"err":"unknown service"}'
-			return 1
-			;;
-	esac
-
-	conf_set "svc_${name}" "$mode"
-	echo '{"ok":true}'
+managed_cron() {
+	local pattern="$1" mode="$2"
+	[ -f "$CRONTAB" ] || return 0
+	if [ "$mode" = off ]; then
+		sed -i "/${pattern}/s/^[[:space:]]*[^#[:space:]]/# xmir-disabled: &/" "$CRONTAB" || return 1
+	else
+		sed -i "/${pattern}/s/^# xmir-disabled: //" "$CRONTAB" || return 1
+	fi
+	restart_cron
 }
 
-do_apply_recommended() {
-	for s in telemetry isp_bloat ota plugincenter mobile_accel telnet pppoe_server; do
-		do_toggle_service "$s" off >/dev/null
+wolink_hook() {
+	local mode="$1"
+	if [ "$mode" = off ]; then
+		[ -e "$WOLINK_HOOK" ] || return 0
+		[ ! -e "$WOLINK_DISABLED" ] || return 1
+		mv "$WOLINK_HOOK" "$WOLINK_DISABLED"
+	else
+		[ -e "$WOLINK_DISABLED" ] || return 0
+		[ ! -e "$WOLINK_HOOK" ] || return 1
+		mv "$WOLINK_DISABLED" "$WOLINK_HOOK"
+	fi
+}
+
+managed_uci() {
+	local key="$1" value="$2" original
+	if original=$(uci -q get "$key"); then
+		remember "$snapshot/value.$key" "set:$original" || return 1
+	else
+		remember "$snapshot/value.$key" unset || return 1
+	fi
+	uci -q set "$key=$value" && uci -q commit "${key%%.*}"
+}
+
+managed_service() {
+	local svc="$1" mode="$2" proc="${3:-}"
+	local init="/etc/init.d/$svc" running=0
+	[ -x "$init" ] || return 1
+	if [ -n "$proc" ] && pidof "$proc" >/dev/null 2>&1; then running=1; fi
+	remember "$snapshot/init.$svc" "$(is_svc_enabled "$svc") $running $proc" || return 1
+	if [ "$mode" = off ]; then
+		"$init" disable >/dev/null 2>&1 || return 1
+		# cron_fixup only creates its job at boot. It has no daemon to stop.
+		[ "$svc" = cron_fixup ] || "$init" stop >/dev/null 2>&1
+		if [ -n "$proc" ] && pidof "$proc" >/dev/null 2>&1; then
+			killall "$proc" >/dev/null 2>&1 || return 1
+			if pidof "$proc" >/dev/null 2>&1; then
+				sleep 1
+				pidof "$proc" >/dev/null 2>&1 && return 1
+			fi
+		fi
+		[ "$(is_svc_enabled "$svc")" = 0 ]
+	else
+		"$init" enable >/dev/null 2>&1 || return 1
+		case "$svc" in cron_fixup|mobile_accel) return 0 ;; esac
+		"$init" start >/dev/null 2>&1
+	fi
+}
+
+privacy_reload() {
+	# Stock dnsmasq copies snippets into its runtime confdir on startup.
+	local dir item
+	for item in /var/etc/dnsmasq.conf.*; do
+		[ -f "$item" ] || continue
+		dir=$(sed -n 's/^conf-dir=\([^,]*\).*/\1/p' "$item" | head -n 1)
+		[ -n "$dir" ] || continue
+		[ "$dir" = "${BLK_CONF%/*}" ] || rm -f "$dir/${BLK_CONF##*/}" || return 1
 	done
+	rm -f "/tmp/dnsmasq.d/${BLK_CONF##*/}" &&
+		/etc/init.d/dnsmasq restart >/dev/null 2>&1
+}
+
+miot_section() {
+	local section
+	for section in $(uci -q show wireless | sed -n 's/^wireless\.\([^=]*\)=wifi-iface$/\1/p'); do
+		if [ "$(uci -q get "wireless.$section.ifname")" = wl13 ] ||
+		   [ "$(uci -q get "wireless.$section.network")" = miot ]; then
+			printf '%s\n' "$section"
+			return 0
+		fi
+	done
+	return 1
+}
+
+set_service() {
+	local name="$1" mode="$2" section active
+	local snapshot="$SERVICE_BACKUP/$name"
+	mkdir -p "$snapshot" || return 1
+	case "$name" in
+		telemetry)
+			if [ ! -f "$snapshot/privacy.saved" ]; then
+				if [ -f "$BLK_CONF" ]; then
+					cp -p "$BLK_CONF" "$snapshot/privacy.conf" || return 1
+				fi
+				remember "$snapshot/privacy.saved" yes || return 1
+			fi
+			if [ "$mode" = off ]; then
+				cat > "$BLK_CONF.tmp" <<'RULES' || return 1
+local=/log.miwifi.com/
+local=/s.miwifi.com/
+local=/tracking.miui.com/
+local=/data.mistat.xiaomi.com/
+RULES
+				mv -f "$BLK_CONF.tmp" "$BLK_CONF" || return 1
+			else
+				rm -f "$BLK_CONF" || return 1
+			fi
+			privacy_reload
+			;;
+		isp_bloat)
+			wolink_hook "$mode" &&
+			managed_service CuInformLoad "$mode" CuInformLoader &&
+			managed_service wolink "$mode" wolink &&
+			managed_service elink "$mode" elink
+			;;
+		ota)
+			managed_service cron_fixup "$mode" &&
+			managed_uci otapred.settings.enabled "$([ "$mode" = on ] && echo 1 || echo 0)" &&
+			managed_cron otapredownload "$mode"
+			;;
+		plugincenter)
+			managed_service plugincenter "$mode" plugincenter &&
+			managed_service plugin_start_script.sh "$mode"
+			;;
+		mobile_accel)
+			# The vendor disable command deletes active client records. Let those
+			# sessions expire before disabling background checks.
+			active=$(uci -q get mobile_accel.settings.client_active)
+			if [ "$mode" = off ] && [ "${active:-0}" -gt 0 ]; then
+				return 1
+			fi
+			managed_uci mobile_accel.settings.enabled "$([ "$mode" = on ] && echo 1 || echo 0)" &&
+			managed_service mobile_accel "$mode" &&
+			managed_cron 'mobile_accel\.sh' "$mode"
+			;;
+		telnet) managed_service telnet "$mode" telnetd ;;
+		pppoe_server) managed_service pppoe-server "$mode" pppoe-server ;;
+		smartcontroller)
+			managed_service smartcontroller "$mode" smartcontroller &&
+			managed_cron 'startscene_crontab\.lua' "$mode"
+			;;
+		miot_wifi)
+			section=$(miot_section) &&
+			managed_uci "wireless.$section.disabled" "$([ "$mode" = on ] && echo 0 || echo 1)" &&
+			ifconfig wl13 "$([ "$mode" = on ] && echo up || echo down)"
+			;;
+		upnp)
+			managed_uci upnpd.config.enable_upnp "$([ "$mode" = on ] && echo 1 || echo 0)" &&
+			managed_service miniupnpd "$mode" miniupnpd
+			;;
+		igmpproxy) managed_service igmpproxy "$mode" igmpproxy ;;
+		front_led)
+			remember "$snapshot/led" "$(conf_get svc_front_led)" &&
+			xqled "$([ "$mode" = on ] && echo sys_ok || echo sys_off)" &&
+			conf_set svc_front_led "$mode"
+			;;
+		ssh) managed_service dropbear "$mode" dropbear ;;
+	esac
+}
+
+restore_service() {
+	local name="$1" file key original enabled running proc init pattern=''
+	local snapshot="$SERVICE_BACKUP/$name"
+	[ -d "$snapshot" ] || return 0
+	for file in "$snapshot"/value.*; do
+		[ -f "$file" ] || continue
+		key=${file##*/value.}
+		IFS= read -r original < "$file" || return 1
+		case "$original" in
+			set:*) uci -q set "$key=${original#set:}" || return 1 ;;
+			unset) if uci -q get "$key" >/dev/null; then uci -q delete "$key" || return 1; fi ;;
+			*) return 1 ;;
+		esac
+		uci -q commit "${key%%.*}" || return 1
+		if [ "$name" = miot_wifi ]; then
+			ifconfig wl13 "$([ "$original" = set:1 ] && echo down || echo up)" || return 1
+		fi
+	done
+	case "$name" in
+		ota) pattern=otapredownload ;;
+		mobile_accel) pattern='mobile_accel\.sh' ;;
+		smartcontroller) pattern='startscene_crontab\.lua' ;;
+	esac
+	[ -z "$pattern" ] || managed_cron "$pattern" on || return 1
+	for file in "$snapshot"/init.*; do
+		[ -f "$file" ] || continue
+		init="/etc/init.d/${file##*/init.}"
+		read -r enabled running proc < "$file" || return 1
+		if [ "$enabled" = 1 ]; then
+			"$init" enable >/dev/null 2>&1 || return 1
+		else
+			"$init" disable >/dev/null 2>&1 || return 1
+		fi
+		if [ -n "$proc" ]; then
+			if [ "$running" = 1 ]; then
+				"$init" start >/dev/null 2>&1 || return 1
+			elif pidof "$proc" >/dev/null 2>&1; then
+				"$init" stop >/dev/null 2>&1 || return 1
+			fi
+		fi
+	done
+	if [ "$name" = isp_bloat ]; then
+		wolink_hook on || return 1
+	fi
+	if [ -f "$snapshot/privacy.saved" ]; then
+		if [ -f "$snapshot/privacy.conf" ]; then
+			cp -p "$snapshot/privacy.conf" "$BLK_CONF" || return 1
+		else
+			rm -f "$BLK_CONF" || return 1
+		fi
+		privacy_reload || return 1
+	fi
+	if [ -f "$snapshot/led" ]; then
+		IFS= read -r original < "$snapshot/led" || return 1
+		xqled "$([ "$original" = off ] && echo sys_off || echo sys_ok)" &&
+		conf_set svc_front_led "$original" || return 1
+	fi
+	rm -rf "$snapshot"
+}
+
+do_service_action() {
+	local action="$1" name mode failed=''
+	shift
+	lock_services || { echo '{"ok":false,"err":"Another service change is running"}'; return 1; }
+	case "$action" in
+		toggle_service|restore_service)
+			name="$1"
+			mode="$2"
+			case "$name" in *[!a-z_]*|"") echo '{"ok":false,"err":"Unknown service"}'; return 1 ;; esac
+			case " $SERVICES " in
+				*" $name "*) ;;
+				*) echo '{"ok":false,"err":"Unknown service"}'; return 1 ;;
+			esac
+			if [ "$action" = restore_service ]; then
+				restore_service "$name" || failed="$name"
+			else
+				case "$mode" in on|off) ;; *) echo '{"ok":false,"err":"Invalid mode"}'; return 1 ;; esac
+				set_service "$name" "$mode" || failed="$name"
+			fi
+			;;
+		apply_recommended)
+			for name in $RECOMMENDED; do
+				set_service "$name" off || failed="${failed:+$failed, }$name"
+			done
+			;;
+		restore_services)
+			for name in $SERVICES; do
+				restore_service "$name" || failed="${failed:+$failed, }$name"
+			done
+			;;
+	esac
+	if [ -n "$failed" ]; then
+		printf '{"ok":false,"err":"Check or restore: %s"}\n' "$failed"
+		return 1
+	fi
 	echo '{"ok":true}'
 }
 
@@ -386,7 +517,7 @@ do_apply_boot() {
 	fi
 	local led=$(conf_get svc_front_led)
 	if [ "$led" = "off" ]; then
-		do_toggle_service front_led off >/dev/null 2>&1
+		xqled sys_off >/dev/null 2>&1
 	fi
 	apply_xqfeatures_overlay >/dev/null 2>&1
 	[ -x "$TRAFFIC_SH" ] && "$TRAFFIC_SH" tick >/dev/null 2>&1
@@ -438,12 +569,13 @@ do_status() {
 
 	# 5. Services status (1 = ON/enabled, 0 = OFF/blocked)
 	local st_telemetry=1
-	[ -f "$BLK_CONF" ] && [ "$(is_svc_enabled milog)" = "0" ] && st_telemetry=0
+	[ -f "$BLK_CONF" ] && st_telemetry=0
 	local st_isp=0
 	( [ "$(is_svc_enabled CuInformLoad)" = "1" ] || [ "$(is_svc_enabled wolink)" = "1" ] || [ "$(is_svc_enabled elink)" = "1" ] ) && st_isp=1
 	local st_ota=0
 	( [ "$(uci -q get otapred.settings.enabled)" = "1" ] || grep -q "^[^#].*otapredownload" /etc/crontabs/root 2>/dev/null ) && st_ota=1
-	local st_plugin=$(is_svc_enabled plugincenter)
+	local st_plugin=0
+	( [ "$(is_svc_enabled plugincenter)" = "1" ] || [ "$(is_svc_enabled plugin_start_script.sh)" = "1" ] ) && st_plugin=1
 	local st_accel=0
 	( [ "$(is_svc_enabled mobile_accel)" = "1" ] || grep -q "^[^#].*mobile_accel\.sh" /etc/crontabs/root 2>/dev/null ) && st_accel=1
 	local st_telnet=$(is_svc_enabled telnet)
@@ -517,8 +649,7 @@ do_status() {
 
 case "$1" in
 	status)            do_status ;;
-	toggle_service)    do_toggle_service "$2" "$3" ;;
-	apply_recommended) do_apply_recommended ;;
+	toggle_service|restore_service|apply_recommended|restore_services) do_service_action "$@" ;;
 	set_dns)           do_set_dns "$2" ;;
 	toggle_adblock)    do_toggle_adblock "$2" ;;
 	set_wifi_country)  do_set_wifi_country "$2" ;;

@@ -143,15 +143,16 @@ local ver = require("xiaoqiang.XQVersion").webVersion
             <div class="cp-card">
                 <div class="cp-card-hd">
                     <h3>Privacy, Security &amp; Service Manager</h3>
-                    <button class="cp-btn cp-btn-primary" id="btn-apply-rec">Apply Recommended Optimization (1-Click)</button>
+                    <button class="cp-btn cp-btn-primary" id="btn-apply-rec">Apply Recommended Optimization</button>
+                    <button class="cp-btn" id="btn-restore-services">Restore Service Settings</button>
                 </div>
                 <div class="cp-card-bd">
                     <div class="cp-banner">
-                        <span><strong>Xiaomi Home Remote Access:</strong> Protected (<code>messagingagent</code> &amp; <code>api/broker.miwifi.com</code> stay enabled).</span>
+                        <span><strong>Xiaomi Home Remote Access:</strong> Preset leaves Xiaomi Home services alone. Verify remote control over mobile data after applying.</span>
                         <span id="svc-mihome-badge" class="cp-badge cp-badge-ok">Active</span>
                     </div>
 
-                    <div class="cp-sec-title">Group A &mdash; Telemetry &amp; China ISP Bloatware (Recommended: OFF)</div>
+                    <div class="cp-sec-title">Recommended profile &mdash; Telemetry, ISP agents, OTA, plugins and game acceleration</div>
                     <table class="cp-table" style="margin-bottom:16px;">
                         <thead>
                             <tr><th style="width:240px;">Service</th><th>Description</th><th style="width:110px;">Status</th><th style="width:80px;">Toggle</th></tr>
@@ -159,7 +160,7 @@ local ver = require("xiaoqiang.XQVersion").webVersion
                         <tbody id="svc-group-a"></tbody>
                     </table>
 
-                    <div class="cp-sec-title">Group B &mdash; Optional Services (Toggle as Needed)</div>
+                    <div class="cp-sec-title">Optional services &mdash; Toggle as needed</div>
                     <table class="cp-table">
                         <thead>
                             <tr><th style="width:240px;">Service</th><th>Description</th><th style="width:110px;">Status</th><th style="width:80px;">Toggle</th></tr>
@@ -185,7 +186,7 @@ local ver = require("xiaoqiang.XQVersion").webVersion
                                 <button class="cp-btn cp-btn-sm" data-dns="google">Google (8.8.8.8)</button>
                                 <button class="cp-btn cp-btn-sm" data-dns="quad9">Quad9 (9.9.9.9)</button>
                             </div>
-                            <div class="cp-stat-sub" style="margin-top:8px;">Applies via <code>/etc/dnsmasq.d/xmir_dns.conf</code>.</div>
+                            <div class="cp-stat-sub" style="margin-top:8px;">Public DNS sends queries to the selected provider and can bypass ISP-specific names. ISP Default switches back to the WAN resolver.</div>
                         </div>
 
                         <!-- Adblock DNS Lite -->
@@ -199,7 +200,7 @@ local ver = require("xiaoqiang.XQVersion").webVersion
                                 <span id="adb-status" class="cp-badge cp-badge-off">Disabled</span>
                                 <button class="cp-btn cp-btn-sm" id="btn-adb-update">Update List</button>
                             </div>
-                            <div class="cp-stat-sub" style="margin-top:8px;">Checks free RAM (&gt;45MB) and tests <code>dnsmasq</code> before reload.</div>
+                            <div class="cp-stat-sub" style="margin-top:8px;">ON filters DNS and can break some apps or sites. OFF removes the filter. Enabling requires available RAM.</div>
                         </div>
 
                         <!-- Wi-Fi Region -->
@@ -210,7 +211,7 @@ local ver = require("xiaoqiang.XQVersion").webVersion
                                 <button class="cp-btn cp-btn-sm" data-cc="US">US (High Power)</button>
                                 <button class="cp-btn cp-btn-sm" data-cc="AU">AU (Australia)</button>
                             </div>
-                            <div class="cp-stat-sub" style="margin-top:8px;">Changing region briefly reloads Wi-Fi (~5s).</div>
+                            <div class="cp-stat-sub" style="margin-top:8px;">Select the region where you use the router. Changing it can disconnect clients and change the legal channels and transmit limits.</div>
                         </div>
 
                         <!-- Hidden XQFeatures -->
@@ -222,7 +223,7 @@ local ver = require("xiaoqiang.XQVersion").webVersion
                                 <label><input type="checkbox" class="chk-feat" data-key="twt"> Wi-Fi 6 TWT</label>
                                 <label><input type="checkbox" class="chk-feat" data-key="wifi_mu_mimo"> MU-MIMO Switch</label>
                             </div>
-                            <div class="cp-stat-sub" style="margin-top:8px;">Safe RAM overlay on top of original CR8806 bytecode.</div>
+                            <div class="cp-stat-sub" style="margin-top:8px;">These switches expose firmware flags. HTTPS can affect Web access, log downloads can expose diagnostics, and TWT or MU-MIMO can affect Wi-Fi compatibility.</div>
                         </div>
                     </div>
 
@@ -255,22 +256,22 @@ local ver = require("xiaoqiang.XQVersion").webVersion
     var pollTimer = null;
 
     var GROUP_A = [
-        { key: 'telemetry',    title: 'Xiaomi Telemetry & Log', desc: 'Blocks milog, log.miwifi.com, s.miwifi.com, and cloud URL check (keeps Xiaomi Home).' },
-        { key: 'isp_bloat',    title: 'China ISP Agents',       desc: 'CuInformLoad (China Mobile DPI), wolink (Unicom), elink (Telecom).' },
-        { key: 'ota',          title: 'Auto OTA Updates',       desc: 'otapred + cron_fixup + 3AM otapredownload cron (prevents losing SSH & English).' },
-        { key: 'plugincenter', title: 'Plugin Center chroot',   desc: 'plugincenter & plugin_start_script.sh (stops copying binaries to flash on boot).' },
-        { key: 'mobile_accel', title: 'Mobile Game Accel',      desc: 'Paid CN game accelerator checking every 3 minutes via cron.' },
-        { key: 'telnet',       title: 'Telnet Daemon',          desc: 'Unencrypted telnet server (disable when using SSH).' },
-        { key: 'pppoe_server', title: 'PPPoE Relay Server',     desc: 'Internal PPPoE server used only during initial migration from old router.' }
+        { key: 'telemetry', title: 'Xiaomi Telemetry DNS', desc: 'OFF blocks four reporting domains through router DNS. Reports or diagnostics may stop. ON removes the panel DNS rules.' },
+        { key: 'isp_bloat', title: 'China ISP Agents', desc: 'OFF stops China Mobile, Unicom and Telecom agents. ISP provisioning or support tools may stop. ON allows the stock agents to run.' },
+        { key: 'ota', title: 'Automatic OTA', desc: 'OFF disables the stock automatic download schedule. Check manually for security updates. ON allows background downloads and possible firmware changes.' },
+        { key: 'plugincenter', title: 'Plugin Center', desc: 'OFF stops the plugin platform and its startup script. Installed plugins may stop working. ON permits plugins to run again.' },
+        { key: 'mobile_accel', title: 'Mobile Game Acceleration', desc: 'OFF disables the service and scheduled checks. Supported games lose this acceleration. End active sessions before switching OFF. ON permits background checks.' }
     ];
 
     var GROUP_B = [
-        { key: 'smartcontroller', title: 'Smart Scene Cron',  desc: 'Runs startscene_crontab.lua every minute for Xiaomi Home local automation.' },
-        { key: 'miot_wifi',       title: 'Hidden MIoT Wi-Fi', desc: 'Hidden wl13 (192.168.32.1) SSID for quick Xiaomi IoT pairing.' },
-        { key: 'upnp',            title: 'UPnP (miniupnpd)',  desc: 'Automatic port forwarding for LAN apps/games (turn OFF for stricter security).' },
-        { key: 'igmpproxy',       title: 'IGMP Proxy (IPTV)', desc: 'Multicast proxy for ISP IPTV (turn OFF if not using IPTV).' },
-        { key: 'front_led',       title: 'Front Status LED',  desc: 'Turn OFF the router status light at night.' },
-        { key: 'ssh',             title: 'SSH Server (Dropbear)', desc: 'Keep ON for terminal/xmir-patcher access; turn OFF when not needed.' }
+        { key: 'telnet', title: 'Telnet Daemon', desc: 'ON allows unencrypted terminal access. OFF closes Telnet access.' },
+        { key: 'pppoe_server', title: 'PPPoE Relay Server', desc: 'ON permits downstream PPPoE sessions. OFF can interrupt devices using this relay. The WAN PPPoE client is separate.' },
+        { key: 'smartcontroller', title: 'Smart Scene Cron', desc: 'ON runs local automation checks. OFF can stop scheduled Xiaomi Home scenes.' },
+        { key: 'miot_wifi', title: 'Hidden MIoT Wi-Fi', desc: 'ON enables the hidden IoT interface. OFF can disconnect devices using it or prevent pairing.' },
+        { key: 'upnp', title: 'UPnP', desc: 'ON lets LAN apps open inbound ports. OFF can affect games and peer-to-peer apps.' },
+        { key: 'igmpproxy', title: 'IGMP Proxy', desc: 'ON forwards multicast for IPTV. OFF can interrupt IPTV streams.' },
+        { key: 'front_led', title: 'Front Status LED', desc: 'ON shows router status. OFF hides the status and fault indicator.' },
+        { key: 'ssh', title: 'SSH Server', desc: 'ON permits SSH administration. OFF can cut off xmir-patcher and terminal recovery. Verify local Web UI access first.' }
     ];
 
     function toast(msg, isErr) {
@@ -461,10 +462,18 @@ local ver = require("xiaoqiang.XQVersion").webVersion
     });
 
     $('#btn-apply-rec').on('click', function() {
-        if (!confirm('Disable all Group A telemetry & China ISP bloatware while keeping Xiaomi Home active?')) return;
+        if (!confirm('Disable telemetry DNS, ISP agents, automatic OTA, plugins and game acceleration? Check manually for firmware updates.')) return;
         toast('Applying optimization...');
         apiCall({ action: 'apply_recommended' }, function(err, res) {
-            toast((!err && res && res.ok) ? 'Optimization applied! Xiaomi Home preserved.' : 'Failed to apply optimization', !!(err || !res || !res.ok));
+            toast((!err && res && res.ok) ? 'Profile applied. Verify Xiaomi Home over mobile data.' : ((res && res.err) || 'Failed to apply profile'), !!(err || !res || !res.ok));
+            refreshStatus(true);
+        });
+    });
+
+    $('#btn-restore-services').on('click', function() {
+        if (!confirm('Restore the service settings saved before the first panel change?')) return;
+        apiCall({ action: 'restore_services' }, function(err, res) {
+            toast((!err && res && res.ok) ? 'Service settings restored' : ((res && res.err) || 'Restore failed. Retry from the panel or SSH.'), !!(err || !res || !res.ok));
             refreshStatus(true);
         });
     });
@@ -472,12 +481,12 @@ local ver = require("xiaoqiang.XQVersion").webVersion
     $(document).on('change', '.chk-svc', function() {
         var key = $(this).data('svc');
         var mode = this.checked ? 'on' : 'off';
-        if (key === 'ssh' && mode === 'off' && !confirm('Turn OFF SSH server? You can re-enable it here anytime.')) {
+        if (key === 'ssh' && mode === 'off' && !confirm('Turn OFF SSH server? Confirm that you can reach this panel over the local network.')) {
             this.checked = true;
             return;
         }
         apiCall({ action: 'toggle_service', name: key, mode: mode }, function(err, res) {
-            toast((!err && res && res.ok) ? ('Service ' + key + ' turned ' + mode.toUpperCase()) : 'Toggle failed', !!(err || !res || !res.ok));
+            toast((!err && res && res.ok) ? ('Service ' + key + ' turned ' + mode.toUpperCase()) : ((res && res.err) || 'Toggle failed'), !!(err || !res || !res.ok));
             refreshStatus(true);
         });
     });
