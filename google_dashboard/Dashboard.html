@@ -42,6 +42,7 @@
         <div class="kpi-label">This Month Traffic</div>
         <div class="kpi-val" id="kpi-month">-- GB</div>
         <div class="kpi-sub" id="kpi-month-sub">--</div>
+        <div class="kpi-sub" id="kpi-month-forecast"></div>
       </div>
       <div class="card">
         <div class="kpi-label">Today Traffic</div>
@@ -66,12 +67,20 @@
     <div class="grid-2">
       <div class="card">
         <div class="card-hd"><h2>Daily Traffic (Last 30 Days - GB)</h2></div>
+        <div class="kpi-sub" id="traffic-coverage"></div>
         <canvas id="chart-daily"></canvas>
       </div>
       <div class="card">
         <div class="card-hd"><h2>Monthly Traffic (GB)</h2></div>
+        <div class="kpi-sub">* Current month is in progress.</div>
         <canvas id="chart-monthly"></canvas>
       </div>
+    </div>
+
+    <div class="card" style="margin-bottom:16px">
+      <div class="card-hd"><h2>Connection History (Last 24 Hours)</h2></div>
+      <div class="kpi-sub" id="connection-summary"></div>
+      <canvas id="chart-connections"></canvas>
     </div>
 
     <div class="grid-2">
@@ -101,6 +110,106 @@
       return (d > 0 ? d + 'd ' : '') + h + 'h ' + m + 'm';
     }
 
+    function renderTrafficChart(id, labels, entries) {
+      function dataset(label, key, color) {
+        return {
+          label: label,
+          data: entries.map(function(entry) { return entry ? entry[key] : null; }),
+          backgroundColor: color,
+          maxBarThickness: 44
+        };
+      }
+      new Chart(document.getElementById(id), {
+        type: 'bar',
+        data: {
+          labels: labels,
+          datasets: [
+            dataset('Download (GB)', 'rx_gb', '#3b82f6'),
+            dataset('Upload (GB)', 'tx_gb', '#10b981')
+          ]
+        },
+        options: {
+          responsive: true,
+          interaction: { mode: 'index', intersect: false },
+          scales: {
+            x: { stacked: true, ticks: { color: '#cbd5e1' }, grid: { display: false } },
+            y: { stacked: true, beginAtZero: true, ticks: { color: '#cbd5e1' }, grid: { color: 'rgba(148, 163, 184, 0.16)' } }
+          },
+          plugins: {
+            legend: { labels: { color: '#cbd5e1' } },
+            tooltip: {
+              callbacks: {
+                footer: function(items) {
+                  var entry = items.length && entries[items[0].dataIndex];
+                  return entry ? 'Total: ' + entry.total_gb.toFixed(2) + ' GB' : '';
+                }
+              }
+            }
+          }
+        }
+      });
+    }
+
+    function trafficDays(today, daily) {
+      var byDate = Object.create(null);
+      daily.forEach(function(entry) { byDate[entry.date] = entry; });
+      var labels = [], entries = [];
+      var end = Date.parse(today + 'T00:00:00Z');
+      for (var offset = 29; offset >= 0; offset--) {
+        var date = new Date(end - offset * 86400000).toISOString().slice(0, 10);
+        var entry = byDate[date] || null;
+        labels.push(date.slice(5) + (entry && (entry.approximate || entry.needs_review) ? '*' : '') +
+          (date === today ? ' (today)' : ''));
+        entries.push(entry);
+      }
+      return { labels: labels, entries: entries };
+    }
+
+    function trafficForecast(today, daily) {
+      var month = today.slice(0, 7);
+      var complete = daily.filter(function(entry) {
+        return entry.date.slice(0, 7) === month && entry.date < today && !entry.approximate && !entry.needs_review;
+      });
+      if (complete.length < 3) return null;
+      var sum = complete.reduce(function(total, entry) { return total + entry.total_gb; }, 0);
+      var average = sum / complete.length;
+      var days = new Date(Date.UTC(Number(today.slice(0, 4)), Number(today.slice(5, 7)), 0)).getUTCDate();
+      return { average: average, projected: average * days, count: complete.length };
+    }
+
+    function renderConnectionHistory(entries) {
+      var ping = [], labels = [], series = [[], [], [], []], gaps = 0;
+      var names = ['2.4 GHz', '5 GHz', 'Wired', 'Unknown'];
+      var colors = ['#38bdf8', '#a78bfa', '#34d399', '#f59e0b'];
+      entries.forEach(function(entry, index) {
+        if (index > 0 && entry.ts - entries[index - 1].ts > 900) {
+          gaps++;
+          labels.push('GAP');
+          series.forEach(function(values) { values.push(null); });
+        }
+        labels.push(entry.time);
+        if (typeof entry.ping_ms === 'number' && Number.isFinite(entry.ping_ms)) ping.push(entry.ping_ms);
+        var bands = /^\d+\/\d+\/\d+\/\d+$/.test(entry.clients_band) ? entry.clients_band.split('/') : null;
+        series.forEach(function(values, i) { values.push(bands ? Number(bands[i]) : null); });
+      });
+      ping.sort(function(a, b) { return a - b; });
+      var summary = 'Ping: no samples';
+      if (ping.length) {
+        var middle = Math.floor(ping.length / 2);
+        var median = ping.length % 2 ? ping[middle] : (ping[middle - 1] + ping[middle]) / 2;
+        summary = 'Ping median: ' + median + ' ms · P95: ' + ping[Math.ceil(ping.length * 0.95) - 1] +
+          ' ms (' + ping.length + ' samples)';
+      }
+      document.getElementById('connection-summary').textContent = summary + ' · Gaps (>15 min): ' + gaps;
+      new Chart(document.getElementById('chart-connections'), {
+        type: 'line',
+        data: { labels: labels, datasets: names.map(function(name, i) {
+          return { label: name, data: series[i], borderColor: colors[i], pointRadius: 0, spanGaps: false };
+        }) },
+        options: { responsive: true, scales: { y: { beginAtZero: true, ticks: { precision: 0 } } } }
+      });
+    }
+
     (function render() {
       var l = DATA.latest;
       var badge = document.getElementById('status-badge');
@@ -128,17 +237,21 @@
         badge.textContent = 'WAITING FOR FIRST SYNC';
       }
 
+      var today = DATA.today || new Date().toISOString().slice(0, 10);
+      var month = today.slice(0, 7);
       var mList = DATA.monthlyList || [];
       if (mList.length > 0) {
-        var curM = mList[mList.length - 1];
-        document.getElementById('kpi-month').textContent = curM.total_gb.toFixed(2) + ' GB';
-        document.getElementById('kpi-month-sub').textContent = curM.month + ' · ↓ ' + curM.rx_gb.toFixed(2) + ' GB · ↑ ' + curM.tx_gb.toFixed(2) + ' GB';
+        var curM = mList.find(function(entry) { return entry.month === month; });
+        if (curM) {
+          document.getElementById('kpi-month').textContent = curM.total_gb.toFixed(2) + ' GB';
+          document.getElementById('kpi-month-sub').textContent = curM.month + ' · ↓ ' + curM.rx_gb.toFixed(2) + ' GB · ↑ ' + curM.tx_gb.toFixed(2) + ' GB';
+        }
         var tbody = document.getElementById('tbl-monthly');
         tbody.textContent = '';
         for (var i = mList.length - 1; i >= 0; i--) {
           var m = mList[i];
           var row = tbody.insertRow();
-          row.insertCell().textContent = m.month;
+          row.insertCell().textContent = m.month + (m.month === month ? ' *' : '');
           row.insertCell().textContent = m.rx_gb.toFixed(2) + ' GB';
           row.insertCell().textContent = m.tx_gb.toFixed(2) + ' GB';
           var total = document.createElement('strong');
@@ -152,35 +265,24 @@
       for (var dIdx = 0; dIdx < dList.length; dIdx++) {
         if (dList[dIdx].approximate || dList[dIdx].needs_review) approxDays.push(dList[dIdx].date);
       }
-      if (dList.length > 0) {
-        var curD = dList[dList.length - 1];
+      var curD = dList.find(function(entry) { return entry.date === today; });
+      if (curD) {
         document.getElementById('kpi-today').textContent = curD.total_gb.toFixed(2) + ' GB' + (curD.approximate ? ' *' : '');
         document.getElementById('kpi-today-sub').textContent = curD.date + ' · ↓ ' + curD.rx_gb.toFixed(2) + ' GB · ↑ ' + curD.tx_gb.toFixed(2) + ' GB' + (curD.approximate ? ' (baseline)' : '');
       }
 
-      new Chart(document.getElementById('chart-daily'), {
-        type: 'bar',
-        data: {
-          labels: dList.map(function(x) { return x.date.slice(5) + (x.approximate ? '*' : ''); }),
-          datasets: [
-            { label: 'Download (GB)', data: dList.map(function(x) { return x.rx_gb; }), backgroundColor: '#3b82f6' },
-            { label: 'Upload (GB)',   data: dList.map(function(x) { return x.tx_gb; }), backgroundColor: '#10b981' }
-          ]
-        },
-        options: { responsive: true, scales: { x: { stacked: true }, y: { stacked: true } } }
-      });
-
-      new Chart(document.getElementById('chart-monthly'), {
-        type: 'bar',
-        data: {
-          labels: mList.map(function(x) { return x.month; }),
-          datasets: [
-            { label: 'Download (GB)', data: mList.map(function(x) { return x.rx_gb; }), backgroundColor: '#6366f1' },
-            { label: 'Upload (GB)',   data: mList.map(function(x) { return x.tx_gb; }), backgroundColor: '#22c55e' }
-          ]
-        },
-        options: { responsive: true, scales: { x: { stacked: true }, y: { stacked: true } } }
-      });
+      var forecast = trafficForecast(today, dList);
+      if (forecast) {
+        document.getElementById('kpi-month-forecast').textContent = forecast.average.toFixed(2) +
+          ' GB/day · Projected: ' + forecast.projected.toFixed(2) + ' GB (' + forecast.count + ' past days)';
+      }
+      var days = trafficDays(today, dList);
+      var missing = days.entries.filter(function(entry) { return !entry; }).length;
+      document.getElementById('traffic-coverage').textContent = missing +
+        ' days without data · * Estimated or needs review';
+      renderTrafficChart('chart-daily', days.labels, days.entries);
+      renderTrafficChart('chart-monthly', mList.map(function(x) { return x.month + (x.month === month ? ' *' : ''); }), mList);
+      renderConnectionHistory(DATA.connectionTrend || DATA.rawTrend || []);
 
       // Exclude compacted=1 daily-rollup rows from hardware point-in-time trend; insert null breaks on >15m gaps or reboots
       var trend = (DATA.rawTrend || []).filter(function(x) { return !x.compacted; }).sort(function(a, b) { return a.ts - b.ts; });
