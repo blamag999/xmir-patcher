@@ -849,9 +849,10 @@ function getDashboardData_() {
 
   let latest = null;
   const rawTrend = [];
+  let connectionTrend = [];
   const rawLast = raw.getLastRow();
   if (rawLast > 1) {
-    const start = Math.max(2, rawLast - 95);
+    const start = Math.max(2, rawLast - 575);
     const rows = raw.getRange(start, 1, rawLast - start + 1, HEADER_V4.length).getValues();
     for (let i = 0; i < rows.length; i++) {
       const r = rows[i];
@@ -874,6 +875,12 @@ function getDashboardData_() {
       });
     }
     rawTrend.sort(function(a, b) { return a.ts - b.ts; });
+    connectionTrend = rawTrend.filter(function(row) {
+      return !row.compacted && row.ts >= nowSec - 86400 && row.ts <= nowSec;
+    }).map(function(row) {
+      return { ts: row.ts, time: row.time, ping_ms: row.ping_ms, clients_band: row.clients_band };
+    });
+    if (rawTrend.length > 96) rawTrend.splice(0, rawTrend.length - 96);
     // Pick latest non-compacted row for live hardware KPI if available
     let lastHw = rawTrend[rawTrend.length - 1];
     for (let k = rawTrend.length - 1; k >= 0; k--) {
@@ -930,5 +937,6 @@ function getDashboardData_() {
   }
 
   const unverifiedCount = Math.max(0, unverified.getLastRow() - 1);
-  return { latest, rawTrend, dailyList, monthlyList, unverifiedCount };
+  const today = Utilities.formatDate(new Date(nowSec * 1000), getTrafficTimeZone_(ss, props), 'yyyy-MM-dd');
+  return { latest, rawTrend, dailyList, monthlyList, unverifiedCount, today, connectionTrend };
 }

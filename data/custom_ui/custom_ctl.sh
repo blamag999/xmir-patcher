@@ -920,6 +920,81 @@ do_status() {
 	local st_mihome=0
 	( [ "$(is_proc_running messagingagent)" = "1" ] || [ "$(is_svc_enabled messagingagent.sh)" = "1" ] ) && st_mihome=1
 
+	# 5b. Detailed service states (batched ps, crontab, /proc/net/tcp{,6})
+	local ps_snap cron_snap tcp_binds_ok=0 tcp_binds=""
+	ps_snap=$(ps w 2>/dev/null || ps 2>/dev/null)
+	[ -r "$CRONTAB" ] && cron_snap=$(grep -v '^[[:space:]]*#' "$CRONTAB" 2>/dev/null)
+	if [ -r /proc/net/tcp ] || [ -r /proc/net/tcp6 ]; then
+		tcp_binds_ok=1
+		tcp_binds=$(awk '
+			function hex2dec(h,    i, c, v, n) {
+				n = 0; h = toupper(h);
+				for (i = 1; i <= length(h); i++) {
+					c = substr(h, i, 1);
+					v = index("0123456789ABCDEF", c) - 1;
+					if (v < 0) return 0;
+					n = n * 16 + v;
+				}
+				return n;
+			}
+			NR > 1 && $4 == "0A" {
+				split($2, a, ":");
+				port = hex2dec(a[2]);
+				if (port != 22 && port != 23) next;
+				if (length(a[1]) == 8) {
+					ip = hex2dec(substr(a[1],7,2)) "." hex2dec(substr(a[1],5,2)) "." hex2dec(substr(a[1],3,2)) "." hex2dec(substr(a[1],1,2));
+					addr = ip ":" port;
+				} else if (a[1] == "00000000000000000000000000000000") {
+					addr = "[::]:" port;
+				} else if (a[1] == "00000000000000000000000001000000") {
+					addr = "[::1]:" port;
+				} else {
+					addr = "[ipv6]:" port;
+				}
+				if (!(port SUBSEP addr in seen)) {
+					seen[port SUBSEP addr] = 1;
+					out[port] = (out[port] ? out[port] ", " : "") addr;
+				}
+			}
+			END {
+				for (p in out) print p "|" out[p];
+			}
+		' /proc/net/tcp /proc/net/tcp6 2>/dev/null)
+	fi
+
+	_ps_on() { printf '%s\n' "$ps_snap" | grep -qE "$1" && echo 1 || echo 0; }
+	_cron_on() {
+		[ -r "$CRONTAB" ] || { echo null; return; }
+		printf '%s\n' "$cron_snap" | grep -qE "$1" && echo 1 || echo 0
+	}
+	_bind_json() {
+		[ "$tcp_binds_ok" = "1" ] || { echo null; return; }
+		local b
+		b=$(printf '%s\n' "$tcp_binds" | awk -F'|' -v p="$1" '$1 == p {print $2; exit}')
+		printf '"%s"' "$(json_escape "$b")"
+	}
+
+	local p_isp=$(_ps_on '(^|[ /])(CuInformLoader|wolink|elink)([[:space:]]|$)')
+	local p_plugin=$(_ps_on '(^|[ /])plugincenter([[:space:]]|$)')
+	local p_telnet=$(_ps_on '(^|[ /])telnetd([[:space:]]|$)')
+	local p_pppoe=$(_ps_on '(^|[ /])pppoe-server([[:space:]]|$)')
+	local p_smart=$(_ps_on '(^|[ /])smartcontroller([[:space:]]|$)')
+	local p_upnp=$(_ps_on '(^|[ /])miniupnpd([[:space:]]|$)')
+	local p_igmp=$(_ps_on '(^|[ /])igmpproxy([[:space:]]|$)')
+	local p_ssh=$(_ps_on '(^|[ /])dropbear([[:space:]]|$)')
+
+	local b_ota=0
+	( [ "$(uci -q get otapred.settings.enabled)" = "1" ] || [ "$(is_svc_enabled cron_fixup)" = "1" ] ) && b_ota=1
+	local b_accel=0
+	( [ "$(is_svc_enabled mobile_accel)" = "1" ] || [ "$(uci -q get mobile_accel.settings.enabled)" = "1" ] ) && b_accel=1
+
+	local c_ota=$(_cron_on 'otapredownload')
+	local c_accel=$(_cron_on 'mobile_accel\.sh')
+	local c_smart=$(_cron_on 'startscene_crontab\.lua')
+
+	local bind_telnet=$(_bind_json 23)
+	local bind_ssh=$(_bind_json 22)
+
 	# 6. Extra tools
 	local dns_preset=$(conf_get dns_preset)
 	[ -z "$dns_preset" ] && dns_preset="isp"
@@ -963,6 +1038,8 @@ do_status() {
 		"${cpu_pct:-0}" "$loadavg" "${uptime_s:-0}" "$mem_total" "$mem_used" "$mem_cached" "$mem_free" "$temp_c" "$nss_on"
 	printf '"services":{"mihome":%s,"telemetry":%s,"isp_bloat":%s,"ota":%s,"plugincenter":%s,"mobile_accel":%s,"telnet":%s,"pppoe_server":%s,"smartcontroller":%s,"miot_wifi":%s,"upnp":%s,"igmpproxy":%s,"front_led":%s,"ssh":%s},' \
 		"$st_mihome" "$st_telemetry" "$st_isp" "$st_ota" "$st_plugin" "$st_accel" "$st_telnet" "$st_pppoe" "$st_smart" "$st_miot" "$st_upnp" "$st_igmp" "$st_led" "$st_ssh"
+	printf '"service_details":{"telemetry":{"boot":%s,"proc":null,"bind":null,"cron":null},"isp_bloat":{"boot":%s,"proc":%s,"bind":null,"cron":null},"ota":{"boot":%s,"proc":null,"bind":null,"cron":%s},"plugincenter":{"boot":%s,"proc":%s,"bind":null,"cron":null},"mobile_accel":{"boot":%s,"proc":null,"bind":null,"cron":%s},"telnet":{"boot":%s,"proc":%s,"bind":%s,"cron":null},"pppoe_server":{"boot":%s,"proc":%s,"bind":null,"cron":null},"smartcontroller":{"boot":%s,"proc":%s,"bind":null,"cron":%s},"miot_wifi":{"boot":%s,"proc":null,"bind":null,"cron":null},"upnp":{"boot":%s,"proc":%s,"bind":null,"cron":null},"igmpproxy":{"boot":%s,"proc":%s,"bind":null,"cron":null},"front_led":{"boot":%s,"proc":null,"bind":null,"cron":null},"ssh":{"boot":%s,"proc":%s,"bind":%s,"cron":null}},' \
+		"$st_telemetry" "$st_isp" "$p_isp" "$b_ota" "$c_ota" "$st_plugin" "$p_plugin" "$b_accel" "$c_accel" "$st_telnet" "$p_telnet" "$bind_telnet" "$st_pppoe" "$p_pppoe" "$st_smart" "$p_smart" "$c_smart" "$st_miot" "$st_upnp" "$p_upnp" "$st_igmp" "$p_igmp" "$st_led" "$st_ssh" "$p_ssh" "$bind_ssh"
 	printf '"tools":{"dns":"%s","watchdog":"%s","watchdog_halted":%s,"watchdog_log":"%s","wifi_country":"%s","gsheet":{"enabled":%s,"url":"%s","has_secret":%s,"queue":%s,"log":"%s"}},' \
 		"$dns_preset" "$wd_mode" "$wd_halted" "$(json_escape "$wd_log")" "$wifi_cc" "$gs_en" "$(json_escape "$gs_url")" "$gs_has_sec" "${gs_q:-0}" "$(json_escape "$gs_log")"
 	printf '"features":{"https":%s,"downloadlogs":%s,"twt":%s,"wifi_mu_mimo":%s},' \

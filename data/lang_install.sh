@@ -68,10 +68,36 @@ mv -f /tmp/lang_patch.sh $DIR_PATCH/
 chmod +x $DIR_PATCH/lang_patch.sh
 
 if [ -d /tmp/custom_ui ]; then
-	mkdir -p $DIR_PATCH/custom_ui
-	mv -f /tmp/custom_ui/* $DIR_PATCH/custom_ui/ 2>/dev/null
+	mkdir -p "$DIR_PATCH/custom_ui"
+	mv -f /tmp/custom_ui/* "$DIR_PATCH/custom_ui/" 2>/dev/null
 	rm -rf /tmp/custom_ui
-	chmod +x $DIR_PATCH/custom_ui/*.sh 2>/dev/null
+	for req in custom_ctl.sh traffic_stat.sh pause_firewall.sh custom.htm custom.lua; do
+		if [ ! -f "$DIR_PATCH/custom_ui/$req" ]; then
+			echo "ERROR: Missing required custom_ui file: $req" >&2
+			exit 1
+		fi
+	done
+	if ! chown -R root:root "$DIR_PATCH/custom_ui" || \
+	   ! chmod 0755 "$DIR_PATCH/custom_ui" \
+		"$DIR_PATCH/custom_ui/custom_ctl.sh" \
+		"$DIR_PATCH/custom_ui/traffic_stat.sh" \
+		"$DIR_PATCH/custom_ui/pause_firewall.sh" || \
+	   ! chmod 0644 "$DIR_PATCH/custom_ui/custom.htm" "$DIR_PATCH/custom_ui/custom.lua"; then
+		echo "ERROR: Failed to set permissions on $DIR_PATCH/custom_ui" >&2
+		exit 1
+	fi
+	for req in custom_ctl.sh traffic_stat.sh pause_firewall.sh; do
+		if [ ! -x "$DIR_PATCH/custom_ui/$req" ]; then
+			echo "ERROR: Script is not executable: $DIR_PATCH/custom_ui/$req" >&2
+			exit 1
+		fi
+	done
+	for req in custom.htm custom.lua; do
+		if [ ! -r "$DIR_PATCH/custom_ui/$req" ] || [ -x "$DIR_PATCH/custom_ui/$req" ]; then
+			echo "ERROR: Invalid permissions on $DIR_PATCH/custom_ui/$req" >&2
+			exit 1
+		fi
+	done
 	# Clean legacy Adblock Lite files from earlier versions on in-place upgrade
 	if [ -f /tmp/dnsmasq.d/xmir_adblock.conf ] || [ -f /data/xmir_custom/adblock.conf ]; then
 		rm -f /tmp/dnsmasq.d/xmir_adblock.conf /data/xmir_custom/adblock.conf

@@ -171,8 +171,14 @@ done
 
 # install Custom Panel controller, view, and nav tab (RAM overlay)
 if [ -d "$DIR_PATCH/custom_ui" ]; then
-	[ -f "$DIR_PATCH/custom_ui/custom.lua" ] && cp -f "$DIR_PATCH/custom_ui/custom.lua" /usr/lib/lua/luci/controller/web/custom.lua
-	[ -f "$DIR_PATCH/custom_ui/custom.htm" ] && cp -f "$DIR_PATCH/custom_ui/custom.htm" /usr/lib/lua/luci/view/web/custom.htm
+	if [ -f "$DIR_PATCH/custom_ui/custom.lua" ]; then
+		cp -f "$DIR_PATCH/custom_ui/custom.lua" /usr/lib/lua/luci/controller/web/custom.lua
+		chmod 0644 /usr/lib/lua/luci/controller/web/custom.lua
+	fi
+	if [ -f "$DIR_PATCH/custom_ui/custom.htm" ]; then
+		cp -f "$DIR_PATCH/custom_ui/custom.htm" /usr/lib/lua/luci/view/web/custom.htm
+		chmod 0644 /usr/lib/lua/luci/view/web/custom.htm
+	fi
 	HEADER_HTM="/usr/lib/lua/luci/view/web/inc/header.htm"
 	if [ -f "$HEADER_HTM" ] && ! grep -q 'web", "custom"' "$HEADER_HTM"; then
 		sed -i 's|<li <%if string\.find(REQUEST_URI, "/prosetting") then%>class="active"<%end%>><a href="<%=luci\.dispatcher\.build_url("web","prosetting","qos")%>"><%:高级设置%></a></li>|& <li <%if string.find(REQUEST_URI, "/custom") then%>class="active"<%end%>><a href="<%=luci.dispatcher.build_url("web", "custom")%>">Custom Panel</a></li>|' "$HEADER_HTM"
