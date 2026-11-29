@@ -258,20 +258,30 @@ pause_status() {
 	elif ! get_topology ip6tables; then result=ipv6_unavailable
 	else result=ready
 	fi
-	printf '%s %s\n' "$now" "$result" > "$STATUS_CACHE"
+	local cache_tmp="$STATUS_CACHE.tmp.$$"
+	if printf '%s %s\n' "$now" "$result" > "$cache_tmp" 2>/dev/null; then
+		mv -f "$cache_tmp" "$STATUS_CACHE" 2>/dev/null || rm -f "$cache_tmp"
+	else
+		rm -f "$cache_tmp"
+	fi
 	printf '%s\n' "$result"
 }
 
 main() {
-	local action="${1:-reload}" lan_devices wan_devices wait4 wait6 work
+	local action="${1:-reload}" lan_devices wan_devices wait4 wait6 attempt=0
+	umask 077
 	[ "$action" != status ] || { pause_status; return; }
 	if [ "$action" = reload ] && [ ! -s "$PAUSED_FILE" ]; then return 0; fi
-	umask 077
 	# A kernel-owned lock expires when the last process holding fd 9 exits.
-	if ! command -v flock >/dev/null || ! { exec 9>"$LOCK"; } || ! flock -w 4 9; then
-		error 'Pause settings are busy or flock is unavailable'
+	if ! command -v flock >/dev/null || ! { exec 9>"$LOCK"; }; then
+		error 'Pause lock is unavailable'
 		return 1
 	fi
+	while ! flock -n 9 2>/dev/null; do
+		attempt=$((attempt + 1))
+		[ "$attempt" -lt 5 ] || { error 'Pause settings are busy'; return 1; }
+		sleep 1
+	done
 	rm -f "$STATUS_CACHE"
 	wait4=$(choose_wait iptables)
 	wait6=$(choose_wait ip6tables)
@@ -280,7 +290,7 @@ main() {
 		return 1
 	fi
 	work=$(mktemp -d /tmp/xmir-pause.XXXXXX) || { error 'Cannot create pause staging directory'; return 1; }
-	trap 'rm -f "$work/pending" "$work/sorted" "$work/apply.log" "$work/restore.log"; rmdir "$work"' EXIT
+	trap '[ -z "$work" ] || { rm -f "$work/pending" "$work/sorted" "$work/apply.log" "$work/restore.log"; rmdir "$work"; }' EXIT
 	trap 'exit 1' HUP INT TERM
 
 	case "$action" in

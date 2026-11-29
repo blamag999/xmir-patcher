@@ -124,7 +124,7 @@ local function management_mac(http, sys)
 	if family == "-4" and not peer:match("^%d+%.%d+%.%d+%.%d+$") then return nil end
 	local lan = lan_device_name(sys)
 	if not lan or (zone and (family ~= "-6" or zone ~= lan)) then return nil end
-	if family == "-6" and peer:match("^fe[89ab]") and not zone then return nil end
+	if family == "-6" and peer:match("^fe[89ab]%x:") and not zone then return nil end
 	local scope = zone and (" oif " .. shell_quote(lan)) or ""
 	local route = sys.exec("ip " .. family .. " route get " .. shell_quote(peer) .. scope .. " 2>/dev/null") or ""
 	local first = route:match("^[^\r\n]+") or ""
