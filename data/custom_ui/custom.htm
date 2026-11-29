@@ -262,20 +262,31 @@ local ver = require("xiaoqiang.XQVersion").webVersion
                     <div class="cp-stat-sub" style="margin-bottom:8px;">Public IP lookup queries <code>api.ipify.org</code>. Config Backup archive includes Wi-Fi/WAN credentials &mdash; store securely.</div>
                     <pre id="diag-output" style="background:#0f172a;color:#e2e8f0;padding:10px 12px;border-radius:6px;font-size:12px;margin:0;white-space:pre-wrap;display:none;"></pre>
 
-                    <!-- Wake-on-LAN -->
-                    <div class="cp-sec-title" style="margin-top:20px;">Wake-on-LAN (Native Lua nixio)</div>
+                    <div class="cp-sec-title" style="margin-top:20px;">LAN Devices <span id="device-new-count" class="cp-badge cp-badge-warn"></span></div>
                     <div class="cp-btn-group" style="margin-bottom:10px;">
-                        <input type="text" id="wol-mac-input" class="cp-input" placeholder="AA:BB:CC:DD:EE:FF">
-                        <button class="cp-btn cp-btn-primary cp-btn-sm" id="btn-wol-manual">Send Magic Packet</button>
+                        <button type="button" class="cp-btn cp-btn-sm" id="btn-trust-current" disabled>Trust All Current</button>
+                        <input type="text" id="wol-mac-input" class="cp-input" aria-label="Wake-on-LAN MAC address" placeholder="AA:BB:CC:DD:EE:FF">
+                        <button type="button" class="cp-btn cp-btn-sm" id="btn-wol-manual">Wake by MAC</button>
                     </div>
-                    <table class="cp-table">
-                        <thead>
-                            <tr><th>Device Name</th><th>IP Address</th><th>MAC Address</th><th style="width:100px;">Action</th></tr>
-                        </thead>
-                        <tbody id="wol-clients-body">
-                            <tr><td colspan="4" style="color:#94a3b8;">Loading LAN devices...</td></tr>
-                        </tbody>
-                    </table>
+                    <div id="device-trust-preview" style="display:none; margin-bottom:10px;">
+                        <p>Trust the following active devices?</p>
+                        <ul id="device-trust-list"></ul>
+                        <div class="cp-btn-group">
+                            <button type="button" class="cp-btn cp-btn-primary cp-btn-sm" id="btn-trust-confirm">Confirm Trust</button>
+                            <button type="button" class="cp-btn cp-btn-sm" id="btn-trust-cancel">Cancel</button>
+                        </div>
+                    </div>
+                    <div id="device-list-status" class="cp-stat-sub" role="status"></div>
+                    <div style="overflow-x:auto;">
+                        <table class="cp-table">
+                            <thead>
+                                <tr><th>Name</th><th>IP Address</th><th>MAC Address</th><th>Status</th><th>Actions</th></tr>
+                            </thead>
+                            <tbody id="device-list-body">
+                                <tr><td colspan="5">Loading LAN devices...</td></tr>
+                            </tbody>
+                        </table>
+                    </div>
                 </div>
             </div>
         </div>
@@ -286,6 +297,7 @@ local ver = require("xiaoqiang.XQVersion").webVersion
 <%include("web/inc/g.js")%>
 <script>
 (function() {
+    var STOCK_DEVICE_URL = '<%=luci.dispatcher.build_url("api", "misystem", "devicelist")%>';
     var API_URL = '<%=luci.dispatcher.build_url("web", "custom", "api")%>';
     var prevRaw = null;
     var pollTimer = null;
@@ -353,6 +365,139 @@ local ver = require("xiaoqiang.XQVersion").webVersion
             error: function() { cb('Request failed'); }
         });
     }
+
+    var knownDevices = [];
+    var stockNames = Object.create(null);
+    var deviceRequest = 0;
+    var deviceLoading = false;
+    var renderedDevices = '';
+    var trustPreview = [];
+
+    function deviceName(device) {
+        return device.alias || stockNames[device.mac] || device.hostname ||
+            (device.private_mac ? 'Private / Local MAC' : device.vendor) || 'Unknown device';
+    }
+
+    function renderDevices() {
+        var devices = knownDevices.slice().sort(function(a, b) {
+            var aNew = a.active && !a.trusted;
+            var bNew = b.active && !b.trusted;
+            return Number(bNew) - Number(aNew) || Number(b.active) - Number(a.active) ||
+                deviceName(a).localeCompare(deviceName(b)) || a.mac.localeCompare(b.mac);
+        });
+        var newCount = devices.filter(function(device) { return device.active && !device.trusted; }).length;
+        $('#device-new-count').text(newCount + ' new');
+        $('#btn-trust-current').prop('disabled', newCount === 0);
+
+        var signature = JSON.stringify([devices, devices.map(deviceName)]);
+        if (signature === renderedDevices) return;
+        renderedDevices = signature;
+
+        var body = $('#device-list-body').empty();
+        if (!devices.length) {
+            body.append($('<tr>').append($('<td>').attr('colspan', 5).text('No LAN devices detected.')));
+            return;
+        }
+
+        devices.forEach(function(device) {
+            var row = $('<tr>');
+            var name = $('<td>').text(deviceName(device));
+            if (device.private_mac && deviceName(device) !== 'Private / Local MAC') {
+                name.append($('<div>').addClass('cp-stat-sub').text('Private / Local MAC'));
+            }
+            row.append(name, $('<td>').text(device.ip || '—'), $('<td>').append($('<code>').text(device.mac)));
+            var status = $('<td>').text(device.active ? 'Active' : 'Seen recently');
+            if (device.trusted) {
+                status.append(' ').append($('<span>').addClass('cp-badge cp-badge-ok').text('Trusted'));
+            } else if (device.active) {
+                status.append(' ').append($('<span>').addClass('cp-badge cp-badge-warn').text('NEW'));
+            } else {
+                status.append(' ').append($('<span>').addClass('cp-badge cp-badge-off').text('Untrusted'));
+            }
+            var actions = $('<div>').addClass('cp-btn-group');
+            function addButton(label, callback) {
+                actions.append($('<button>', { type: 'button' }).addClass('cp-btn cp-btn-sm')
+                    .text(label).on('click', callback));
+            }
+            addButton('Rename', function() {
+                var name = window.prompt('Enter an alias. Leave blank to remove the alias.', device.alias || '');
+                if (name === null) return;
+                updateDevices({ action: 'device_rename', mac: device.mac, name: name }, 'Device name saved');
+            });
+            if (!device.trusted) {
+                addButton('Trust', function() {
+                    updateDevices({ action: 'device_trust', mac: device.mac }, 'Device trusted');
+                });
+            }
+            addButton('Wake', function() { triggerWol(device.mac); });
+            row.append(status, $('<td>').append(actions));
+            body.append(row);
+        });
+    }
+
+    function refreshDevices(force) {
+        if (deviceLoading && !force) return;
+        var request = ++deviceRequest;
+        deviceLoading = true;
+        apiCall({ action: 'devices' }, function(err, res) {
+            if (request !== deviceRequest) return;
+            deviceLoading = false;
+            if (err || !res || !res.ok) {
+                $('#device-list-status').text((res && res.err) || 'Cannot refresh devices. Showing the last available list.');
+                return;
+            }
+            $('#device-list-status').text('');
+            knownDevices = Array.isArray(res.devices) ? res.devices : [];
+            renderDevices();
+        });
+    }
+
+    function refreshStockNames() {
+        $.ajax({
+            url: STOCK_DEVICE_URL,
+            dataType: 'json',
+            timeout: 5000,
+            success: function(res) {
+                if (!res || res.code !== 0 || !Array.isArray(res.list)) return;
+                stockNames = Object.create(null);
+                res.list.forEach(function(device) {
+                    if (!device || typeof device.mac !== 'string' || typeof device.name !== 'string') return;
+                    var mac = device.mac.toUpperCase().replace(/-/g, ':');
+                    var name = $.trim(device.name);
+                    if (name && name.toUpperCase() !== mac && name !== device.oname) stockNames[mac] = name;
+                });
+                renderDevices();
+            }
+        });
+    }
+
+    function updateDevices(params, message) {
+        apiCall(params, function(err, res) {
+            var success = !err && res && res.ok;
+            toast(success ? message : ((res && res.err) || 'Device update failed'), !success);
+            refreshDevices(true);
+        });
+    }
+
+    $('#btn-trust-current').on('click', function() {
+        trustPreview = knownDevices.filter(function(device) { return device.active && !device.trusted; });
+        var list = $('#device-trust-list').empty();
+        trustPreview.forEach(function(device) {
+            list.append($('<li>').text(deviceName(device) + ' (' + device.mac + ')'));
+        });
+        $('#device-trust-preview').toggle(trustPreview.length > 0);
+    });
+    $('#btn-trust-cancel').on('click', function() {
+        trustPreview = [];
+        $('#device-trust-preview').hide();
+    });
+    $('#btn-trust-confirm').on('click', function() {
+        if (!trustPreview.length) return;
+        var macs = trustPreview.map(function(device) { return device.mac; }).join(',');
+        trustPreview = [];
+        $('#device-trust-preview').hide();
+        updateDevices({ action: 'device_trust_current', macs: macs }, 'Selected devices trusted');
+    });
 
     function renderServiceRows(tbodyId, list, states) {
         var html = '';
@@ -466,24 +611,12 @@ local ver = require("xiaoqiang.XQVersion").webVersion
                 $(this).prop('checked', feats[k] == 1);
             });
 
-            // 5. LAN Clients for WOL
-            var clients = data.clients || [];
-            if (clients.length > 0) {
-                var chtml = '';
-                for (var j = 0; j < clients.length; j++) {
-                    var c = clients[j];
-                    chtml += '<tr><td>' + c.name + '</td><td>' + c.ip + '</td><td><code>' + c.mac.toUpperCase() + '</code></td>' +
-                        '<td><button class="cp-btn cp-btn-sm btn-wol-row" data-mac="' + c.mac + '">Wake</button></td></tr>';
-                }
-                $('#wol-clients-body').html(chtml);
-            } else {
-                $('#wol-clients-body').html('<tr><td colspan="4" style="color:#94a3b8;">No active DHCP leases found.</td></tr>');
-            }
+
         });
     }
 
     // Event bindings
-    $('#btn-refresh').on('click', function() { refreshStatus(false); toast('Refreshed'); });
+    $('#btn-refresh').on('click', function() { refreshStatus(false); refreshDevices(); refreshStockNames(); });
 
     $('#btn-drop-cache').on('click', function() {
         apiCall({ action: 'drop_cache' }, function(err, res) {
@@ -686,7 +819,6 @@ local ver = require("xiaoqiang.XQVersion").webVersion
         });
     }
 
-    $(document).on('click', '.btn-wol-row', function() { triggerWol($(this).data('mac')); });
     $('#btn-wol-manual').on('click', function() {
         var mac = $.trim($('#wol-mac-input').val());
         if (!mac) { toast('Enter a MAC address first', true); return; }
@@ -694,6 +826,10 @@ local ver = require("xiaoqiang.XQVersion").webVersion
     });
 
     refreshStatus(true);
+    refreshDevices();
+    refreshStockNames();
+    setInterval(refreshDevices, 12000);
+    setInterval(refreshStockNames, 60000);
     pollTimer = setInterval(function() { refreshStatus(true); }, 6000);
 })();
 </script>

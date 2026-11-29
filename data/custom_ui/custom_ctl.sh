@@ -957,21 +957,6 @@ do_status() {
 	[ -x "$TRAFFIC_SH" ] && traffic_json=$("$TRAFFIC_SH" json 2>/dev/null)
 	[ -z "$traffic_json" ] && traffic_json='{}'
 
-	# 8. LAN clients for Wake-on-LAN
-	local clients_json="["
-	local first=1
-	if [ -f /tmp/dhcp.leases ]; then
-		while read -r _ mac ip host _; do
-			[ -z "$mac" ] && continue
-			host=$(echo "$host" | tr -cd 'A-Za-z0-9._ -')
-			[ -z "$host" ] && host="Unknown"
-			[ "$first" = "0" ] && clients_json="${clients_json},"
-			clients_json="${clients_json}{\"mac\":\"${mac}\",\"ip\":\"${ip}\",\"name\":\"${host}\"}"
-			first=0
-		done < /tmp/dhcp.leases
-	fi
-	clients_json="${clients_json}]"
-
 	printf '{"ok":true,"sys":{"cpu":%s,"load":"%s","uptime":%s,"mem_total":%s,"mem_used":%s,"mem_cached":%s,"mem_free":%s,"temp":"%s","nss":%s},' \
 		"${cpu_pct:-0}" "$loadavg" "${uptime_s:-0}" "$mem_total" "$mem_used" "$mem_cached" "$mem_free" "$temp_c" "$nss_on"
 	printf '"services":{"mihome":%s,"telemetry":%s,"isp_bloat":%s,"ota":%s,"plugincenter":%s,"mobile_accel":%s,"telnet":%s,"pppoe_server":%s,"smartcontroller":%s,"miot_wifi":%s,"upnp":%s,"igmpproxy":%s,"front_led":%s,"ssh":%s},' \
@@ -980,7 +965,7 @@ do_status() {
 		"$dns_preset" "$wd_mode" "$wd_halted" "$(json_escape "$wd_log")" "$wifi_cc" "$gs_en" "$(json_escape "$gs_url")" "$gs_has_sec" "${gs_q:-0}" "$(json_escape "$gs_log")"
 	printf '"features":{"https":%s,"downloadlogs":%s,"twt":%s,"wifi_mu_mimo":%s},' \
 		"$f_https" "$f_logs" "$f_twt" "$f_mimo"
-	printf '"traffic":%s,"clients":%s}\n' "$traffic_json" "$clients_json"
+	printf '"traffic":%s}\n' "$traffic_json"
 }
 
 case "$1" in

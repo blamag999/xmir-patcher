@@ -81,7 +81,7 @@ Bản cập nhật này giải quyết 2 mục tiêu chính trên firmware gốc
 - **WAN Watchdog (Auto-Reconnect):** Cron 5 phút/lần ping kiểm tra `1.1.1.1` và `94.140.14.14`; nếu mất mạng 3 lần liên tiếp (~15 phút) sẽ tự kết nối lại cổng WAN (`ubus call network.interface.wan down/up`), có cooldown 60 phút và ghi nhật ký sự kiện gần nhất.
 - **Quick Network Diagnostics:** 1 chạm chạy **Ping Host**, **Test DNS Block** (kiểm tra AdGuard DNS chặn `doubleclick.net` hoặc tên miền tùy chọn) và **Check Public IP / CGNAT** (đối chiếu WAN IP của router với Public IP).
 - **Download Config Backup (`.tar.gz`):** Nút tải trực tiếp file nén sao lưu `/etc/config` và `/data/xmir_custom` về máy tính qua endpoint `/web/custom/backup`.
-- **Wake-on-LAN:** Liệt kê thiết bị LAN từ `/tmp/dhcp.leases` để đánh thức 1 chạm hoặc nhập MAC thủ công, gửi gói UDP Magic Packet trực tiếp bằng `nixio`.
+- **Wake-on-LAN:** Dùng nút **Wake** trong bảng **LAN Devices** hoặc **Wake by MAC** để gửi gói UDP Magic Packet bằng `nixio`. Xem mục 8.
 - **Wi-Fi Region / TX Power Boost:** Chuyển nhanh mã vùng Wi-Fi `CN` / `US` / `AU`.
 - **Hidden `XQFeatures` Overlay:** Bật/tắt `HTTPS Web UI`, `Download Logs`, `Wi-Fi 6 TWT`, `MU-MIMO Switch` bằng lớp bọc Lua trên RAM (nạp lại bytecode gốc `XQFeatures.orig.lua`, không làm mất cấu hình mặc định của CR8806).
 
@@ -189,3 +189,17 @@ Mốc đối chiếu là tài liệu gốc ở commit `2329680` và ảnh firmwa
 - **Phân loại ngày theo mốc 7 ngày toán học & Mã thế hệ mẫu (`gen=3`):** Chỉ tự tính lại từ mẫu thô cho ngày có đầu ngày `> migrationTs - 7×86400` và thỏa đồng thời `raw_rx >= daily_rx`, `raw_tx >= daily_tx`. Các ngày còn lại giữ `BASELINE_DAYS` + gắn cờ đối soát trên Dashboard; trên ngày baseline chỉ cộng mẫu mới mang `gen >= 3`, còn mẫu cũ chưa xác minh (kể cả đồng hồ chạy nhanh) được lưu lọc trùng vào tab `UnverifiedSamples` và trả `unverified_ids` sau khi `flush()`.
 - **Dọn mẫu re-entrant & Gộp hàng đợi 15 cột:** `pruneOldRawSamples()` chốt `LAST_PRUNED_DATE` sau `flush()` trước khi xóa các dải dòng từ dưới lên. Sửa `compact_queue_locked()` giữ đủ 15 cột TSV (`wan_ip`, `iface`, `compacted=1`, `gen`) và bỏ điểm `compacted=1` khỏi biểu đồ phần cứng trên Dashboard.
 - **Watchdog 2 IP tĩnh & 5 nhãn DNS:** Đối chiếu `ip route get` cho cả `1.1.1.1` và `94.140.14.14`; phân tích phần câu trả lời sau `Name:` với 5 nhãn trung lập (`RESOLVED`, `ZERO-IP`, `MIXED`, `NXDOMAIN`, `DNS ERROR / UNKNOWN`).
+
+
+## 8. Quản lý thiết bị LAN và cảnh báo thiết bị mới
+
+Bảng **LAN Devices** gộp DHCP lease với ARP hoàn chỉnh trên giao diện LAN. Thiết bị IP tĩnh xuất hiện sau khi router đã thấy lưu lượng của thiết bị. Trạng thái **Active** dựa trên mục IPv4 `REACHABLE` trong bảng láng giềng của LAN. **Seen recently** cho biết thiết bị còn trong bộ nhớ đệm. Việc thiếu trạng thái **Active** không xác nhận thiết bị đã tắt.
+
+- Tên hiển thị ưu tiên **alias của Custom Panel → tên tùy chỉnh từ danh sách Xiaomi → DHCP hostname → hãng từ OUI**. Với MAC quản trị cục bộ, panel hiện **Private / Local MAC** và bỏ tra hãng. Trường hợp không có tên hoặc hãng sẽ hiện **Unknown device**.
+- **Rename** lưu alias theo MAC. Để trống khi đổi tên sẽ xóa alias và dùng lại tên từ các nguồn phía dưới.
+- **NEW** hiện khi một MAC đang hoạt động chưa được tin cậy. Dùng **Trust** cho một thiết bị hoặc xem trước danh sách bằng **Trust All Current** rồi xác nhận. Thiết bị đã rời trạng thái **Active** sau khi xem trước sẽ khiến thao tác hàng loạt yêu cầu chọn lại. Điện thoại đổi Private MAC có thể xuất hiện như thiết bị mới.
+- **Wake** và **Wake by MAC** giữ chức năng Wake-on-LAN. Cảnh báo và thao tác **Trust** phục vụ nhận diện trên bảng.
+
+Bảng chỉ đọc các nguồn trạng thái sẵn có, không quét chủ động. Tệp hãng trích từ ROM nằm trong RAM. Alias và danh sách tin cậy được lưu trong `/data/xmir_custom/aliases.conf` và `/data/xmir_custom/trusted_macs.conf` khi người dùng thay đổi giá trị. Hai tệp giữ qua reboot và nằm trong bản sao cấu hình.
+
+**Nghiệm thu trên CR8806 thật:** kiểm tra tên Xiaomi, thiết bị IP tĩnh, điện thoại dùng Private MAC, luồng xem trước và xác nhận **Trust All Current**, giữ alias/trust sau reboot và Wake-on-LAN trên một thiết bị có hỗ trợ.

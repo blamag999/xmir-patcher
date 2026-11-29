@@ -66,6 +66,203 @@ local function shell_quote(s)
 	return "'" .. tostring(s or ""):gsub("'", "'\\''") .. "'"
 end
 
+local DEVICE_DIR = "/data/xmir_custom"
+local ALIASES_FILE = DEVICE_DIR .. "/aliases.conf"
+local TRUSTED_FILE = DEVICE_DIR .. "/trusted_macs.conf"
+local DEVICE_LOCK = "/tmp/xmir-device-settings.lock"
+local OUI_ARCHIVE = "/usr/share/xiaoqiang/oui.tar.gz"
+local OUI_CACHE = "/tmp/xmir-device-oui"
+
+local function normalize_mac(value)
+	if type(value) ~= "string" then return nil end
+	local mac = value:upper():gsub("%-", ":")
+	if not mac:match("^%x%x:%x%x:%x%x:%x%x:%x%x:%x%x$") then return nil end
+	if mac == "00:00:00:00:00:00" or tonumber(mac:sub(1, 2), 16) % 2 ~= 0 then return nil end
+	return mac
+end
+
+local function read_lines(path, callback)
+	local file = io.open(path, "r")
+	if not file then return false end
+	for line in file:lines() do callback(line) end
+	file:close()
+	return true
+end
+
+local function read_device_settings(path, aliases, fs)
+	local records = {}
+	local readable = read_lines(path, function(line)
+		local mac, name
+		if aliases then
+			mac, name = line:match("^([^\t]+)\t(.+)$")
+		else
+			mac = line
+		end
+		mac = normalize_mac(mac)
+		if mac and (not aliases or name) then records[mac] = name or true end
+	end)
+	if not readable and fs.stat(path) then return nil end
+	return records
+end
+
+local function lan_devices(sys)
+	local devices = {}
+	local function lookup(mac)
+		mac = normalize_mac(mac)
+		if not mac then return nil end
+		if not devices[mac] then devices[mac] = { mac = mac } end
+		return devices[mac]
+	end
+
+	read_lines("/tmp/dhcp.leases", function(line)
+		local expires, mac, ip, host = line:match("^(%d+)%s+(%S+)%s+(%S+)%s+(%S+)")
+		if not expires then return end
+		local device = lookup(mac)
+		if device then
+			device.ip = ip
+			if host ~= "*" then device.hostname = host end
+		end
+	end)
+
+	local lan_status = sys.exec("ubus call network.interface.lan status 2>/dev/null") or ""
+	local lan = lan_status:match('"l3_device"%s*:%s*"([^"]+)"')
+		or lan_status:match('"device"%s*:%s*"([^"]+)"')
+	if not lan then return devices end
+
+	read_lines("/proc/net/arp", function(line)
+		local ip, flags, mac, interface = line:match("^(%S+)%s+%S+%s+0x(%x+)%s+(%S+)%s+%S+%s+(%S+)")
+		if interface ~= lan or not flags or math.floor(tonumber(flags, 16) / 2) % 2 == 0 then return end
+		local device = lookup(mac)
+		if device then device.ip = ip end
+	end)
+
+	local neighbours = sys.exec("ip -4 neigh show 2>/dev/null") or ""
+	for line in neighbours:gmatch("[^\r\n]+") do
+		local ip, interface, mac, state = line:match("^(%S+)%s+dev%s+(%S+)%s+lladdr%s+(%S+)%s+(.*)")
+		if interface == lan and state:match("%f[%w]REACHABLE%f[%W]") then
+			local device = lookup(mac)
+			if device then
+				device.ip = ip
+				device.active = true
+			end
+		end
+	end
+	return devices
+end
+
+local function oui_names(sys, fs, prefixes)
+	if not next(prefixes) then return end
+	if not fs.stat(OUI_CACHE) and fs.stat(OUI_ARCHIVE) then
+		sys.exec("umask 077; f=$(mktemp /tmp/xmir-device-oui.XXXXXX) || exit 1; "
+			.. "if tar -xOzf " .. OUI_ARCHIVE .. " oui > \"$f\" 2>/dev/null; then mv -f \"$f\" "
+			.. OUI_CACHE .. "; fi; rm -f \"$f\"")
+	end
+	read_lines(OUI_CACHE, function(line)
+		local prefix, vendor = line:match("^(%S+)%s+(.+)%s+ICON:%S+%s*$")
+		if prefix and prefixes[prefix] == false then prefixes[prefix] = vendor end
+	end)
+end
+
+local function inventory(sys, fs)
+	local aliases = read_device_settings(ALIASES_FILE, true, fs)
+	local trusted = read_device_settings(TRUSTED_FILE, false, fs)
+	if not aliases or not trusted then return { ok = false, err = "Cannot read saved device settings" } end
+	local results, prefixes = {}, {}
+	for mac, device in pairs(lan_devices(sys)) do
+		device.alias = aliases[mac]
+		device.trusted = trusted[mac] == true
+		device.active = device.active == true
+		device.private_mac = math.floor(tonumber(mac:sub(1, 2), 16) / 2) % 2 == 1
+		if not device.private_mac then prefixes[mac:sub(1, 8):gsub(":", "-")] = false end
+		results[#results + 1] = device
+	end
+	oui_names(sys, fs, prefixes)
+	for _, device in ipairs(results) do
+		device.vendor = prefixes[device.mac:sub(1, 8):gsub(":", "-")] or nil
+	end
+	table.sort(results, function(a, b) return a.mac < b.mac end)
+	return { ok = true, devices = results }
+end
+
+local function save_device_settings(path, records, aliases, fs)
+	if not fs.stat(DEVICE_DIR) and not fs.mkdir(DEVICE_DIR, 448) then return false end
+	local keys = {}
+	for mac in pairs(records) do keys[#keys + 1] = mac end
+	table.sort(keys)
+	local lines = {}
+	for _, mac in ipairs(keys) do
+		lines[#lines + 1] = aliases and (mac .. "\t" .. records[mac] .. "\n") or (mac .. "\n")
+	end
+
+	local tmp = path .. ".tmp"
+	local file = io.open(tmp, "w")
+	if not file then return false end
+	local written = fs.chmod(tmp, 384) and file:write(table.concat(lines))
+	local closed = file:close()
+	if written and closed and os.rename(tmp, path) then return true end
+	os.remove(tmp)
+	return false
+end
+
+local function update_device_settings(http, sys, fs, action)
+	local renaming = action == "device_rename"
+	local active_only = action == "device_trust_current"
+	local name = ""
+	if renaming then name = http.formvalue("name") end
+	if type(name) ~= "string" or #name > 64 or name:find("[%z\1-\31\127]") then
+		return { ok = false, err = "Use a name of up to 64 bytes without control characters" }
+	end
+	name = name:match("^%s*(.-)%s*$")
+	local requested = active_only and http.formvalue("macs") or http.formvalue("mac")
+	if type(requested) ~= "string" or requested == "" or #requested > 9216 then
+		return { ok = false, err = "Select a valid device" }
+	end
+	local selected = {}
+	for value in (requested .. ","):gmatch("([^,]*),") do
+		local mac = normalize_mac(value)
+		if not mac then return { ok = false, err = "Invalid MAC address" } end
+		selected[mac] = true
+	end
+	if not active_only and not normalize_mac(requested) then
+		return { ok = false, err = "Select one device" }
+	end
+
+	local current = lan_devices(sys)
+	for mac in pairs(selected) do
+		if not current[mac] or (active_only and not current[mac].active) then
+			return { ok = false, err = "Device list changed. Refresh and select the devices again." }
+		end
+	end
+
+	if not fs.mkdir(DEVICE_LOCK, 448) then
+		return { ok = false, err = "Device settings are busy. Try again." }
+	end
+	local ok, result = pcall(function()
+		local path = renaming and ALIASES_FILE or TRUSTED_FILE
+		local records = read_device_settings(path, renaming, fs)
+		if not records then return { ok = false, err = "Cannot read saved device settings" } end
+		local changed = false
+		local value = true
+		if renaming then
+			value = nil
+			if name ~= "" then value = name end
+		end
+		for mac in pairs(selected) do
+			if records[mac] ~= value then
+				records[mac] = value
+				changed = true
+			end
+		end
+		if changed and not save_device_settings(path, records, renaming, fs) then
+			return { ok = false, err = "Cannot save device settings" }
+		end
+		return { ok = true }
+	end)
+	fs.rmdir(DEVICE_LOCK)
+	if not ok then return { ok = false, err = "Cannot update device settings" } end
+	return result
+end
+
 local function send_wol(mac)
 	if not mac or not mac:match("^%x%x:%x%x:%x%x:%x%x:%x%x:%x%x$") then
 		return false, "Invalid MAC address format (use AA:BB:CC:DD:EE:FF)"
@@ -226,6 +423,21 @@ function action_api()
 
 	if act == "traffic_clear_queue" then
 		write_raw_json(sys.exec(TRAFFIC_SH .. " clear_queue"))
+		return
+	end
+
+	if act == "devices" or act == "device_rename" or act == "device_trust" or act == "device_trust_current" then
+		local fs = require("nixio.fs")
+		local result
+		if act == "devices" then
+			result = inventory(sys, fs)
+		elseif http.getenv("REQUEST_METHOD") == "POST" then
+			result = update_device_settings(http, sys, fs, act)
+		else
+			result = { ok = false, err = "POST required" }
+		end
+		http.prepare_content("application/json")
+		http.write_json(result)
 		return
 	end
 
