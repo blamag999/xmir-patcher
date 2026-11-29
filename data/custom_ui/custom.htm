@@ -368,13 +368,14 @@ local ver = require("xiaoqiang.XQVersion").webVersion
 
     var knownDevices = [];
     var stockNames = Object.create(null);
+    var stockFallbackNames = Object.create(null);
     var deviceRequest = 0;
     var deviceLoading = false;
     var renderedDevices = '';
     var trustPreview = [];
 
     function deviceName(device) {
-        return device.alias || stockNames[device.mac] || device.hostname ||
+        return device.alias || stockNames[device.mac] || device.hostname || stockFallbackNames[device.mac] ||
             (device.private_mac ? 'Private / Local MAC' : device.vendor) || 'Unknown device';
     }
 
@@ -460,11 +461,14 @@ local ver = require("xiaoqiang.XQVersion").webVersion
             success: function(res) {
                 if (!res || res.code !== 0 || !Array.isArray(res.list)) return;
                 stockNames = Object.create(null);
+                stockFallbackNames = Object.create(null);
                 res.list.forEach(function(device) {
                     if (!device || typeof device.mac !== 'string' || typeof device.name !== 'string') return;
                     var mac = device.mac.toUpperCase().replace(/-/g, ':');
                     var name = $.trim(device.name);
-                    if (name && name.toUpperCase() !== mac && name !== device.oname) stockNames[mac] = name;
+                    if (!name || name.toUpperCase() === mac) return;
+                    if (name !== device.oname) stockNames[mac] = name;
+                    else stockFallbackNames[mac] = name;
                 });
                 renderDevices();
             }
