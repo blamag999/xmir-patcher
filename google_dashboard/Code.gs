@@ -64,6 +64,22 @@ function getSheetTimeZone_() {
   return cachedSheetTz_;
 }
 
+// Initialize under ScriptLock. Existing data used the Apps Script timezone
+// before the sheet-timezone change; a new dataset uses the spreadsheet setting.
+function getTrafficTimeZone_(ss, props) {
+  const saved = props.getProperty('TRAFFIC_TIME_ZONE');
+  if (saved) return saved;
+
+  const hasHistory = props.getProperty('LAST_PRUNED_DATE') || props.getProperty('MIGRATION_STATE') ||
+    [RAW_SHEET, DAILY_SHEET, MONTHLY_SHEET, UNVERIFIED_SHEET].some(name => {
+      const sheet = ss.getSheetByName(name);
+      return sheet && sheet.getLastRow() > 1;
+    });
+  const tz = hasHistory ? Session.getScriptTimeZone() : getSheetTimeZone_();
+  props.setProperty('TRAFFIC_TIME_ZONE', tz);
+  return tz;
+}
+
 function sheetDateText_(value, format) {
   if (Object.prototype.toString.call(value) === '[object Date]') {
     return Utilities.formatDate(value, getSheetTimeZone_(), format);
@@ -166,7 +182,7 @@ function loadBaselines_(ss, props) {
 function ensureAndMigrateSheets_() {
   const ss = SpreadsheetApp.getActiveSpreadsheet();
   const props = PropertiesService.getScriptProperties();
-  const tz = getSheetTimeZone_();
+  const tz = getTrafficTimeZone_(ss, props);
 
   let daily = ss.getSheetByName(DAILY_SHEET);
   if (!daily) {
@@ -611,14 +627,14 @@ function doPost(e) {
     const props = PropertiesService.getScriptProperties();
     const lastPrunedDate = props.getProperty('LAST_PRUNED_DATE') || '';
     const baselines = loadBaselines_(ss, props);
-    const tz = getSheetTimeZone_();
+    const tz = getTrafficTimeZone_(ss, props);
 
-    const existingRawIds = new Set();
+    const rawDaysById = new Map();
     const rawLast = raw.getLastRow();
     if (rawLast > 1) {
-      const vals = raw.getRange(2, 1, rawLast - 1, 1).getValues();
+      const vals = raw.getRange(2, 1, rawLast - 1, 5).getValues();
       for (let i = 0; i < vals.length; i++) {
-        if (vals[i][0]) existingRawIds.add(String(vals[i][0]));
+        if (vals[i][0]) rawDaysById.set(String(vals[i][0]), sheetDateText_(vals[i][4], 'yyyy-MM-dd'));
       }
     }
 
@@ -643,6 +659,18 @@ function doPost(e) {
       const sid = String(s.id || '');
       if (!sid) continue;
 
+      // A retry may carry a timestamp that maps to a different day now.
+      // Its persisted day also decides whether that day is already finalized.
+      if (rawDaysById.has(sid)) {
+        const originalDay = rawDaysById.get(sid);
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(originalDay)) {
+          throw new Error('stored_sample_day_invalid');
+        }
+        if (!lastPrunedDate || originalDay > lastPrunedDate) affectedDays[originalDay] = true;
+        ackedIds.push(sid);
+        continue;
+      }
+
       const ts = Number(s.ts) || 0;
       const dt = new Date(ts * 1000);
       const iso = Utilities.formatDate(dt, tz, 'yyyy-MM-dd HH:mm:ss');
@@ -653,12 +681,6 @@ function doPost(e) {
 
       if (lastPrunedDate && dayKey <= lastPrunedDate) {
         lateIds.push(sid);
-        continue;
-      }
-
-      if (existingRawIds.has(sid)) {
-        affectedDays[dayKey] = true;
-        ackedIds.push(sid);
         continue;
       }
 
@@ -678,7 +700,7 @@ function doPost(e) {
         continue;
       }
 
-      existingRawIds.add(sid);
+      rawDaysById.set(sid, dayKey);
       affectedDays[dayKey] = true;
       ackedIds.push(sid);
 
@@ -726,7 +748,7 @@ function pruneOldRawSamples() {
     if (rawLast <= 1) return;
 
     const props = PropertiesService.getScriptProperties();
-    const tz = getSheetTimeZone_();
+    const tz = getTrafficTimeZone_(ss, props);
     const cutoffDate = Utilities.formatDate(new Date(Date.now() - RAW_RETENTION_DAYS * 86400 * 1000), tz, 'yyyy-MM-dd');
     let lastPrunedDate = props.getProperty('LAST_PRUNED_DATE') || '';
     const baselines = loadBaselines_(ss, props);
