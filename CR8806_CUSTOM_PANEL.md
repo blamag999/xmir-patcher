@@ -216,7 +216,7 @@ Khi bật Google Sheets Sync, router lấy mẫu mỗi 5 phút và giữ lịch 
 
 | Trường | Nguồn và cách đọc |
 | --- | --- |
-| `wan_speed` | `ethtool` trên giao diện Ethernet của WAN tĩnh trong cấu hình, kể cả WAN PPPoE chạy bên trên. Hiện Mbps khi driver báo tốc độ, **Down** khi báo mất link và **Unknown** nếu không xác định được thiết bị hoặc tốc độ. WAN chuyển cổng động cần xác minh ánh xạ cổng riêng trên router. |
+| `wan_speed` | `swconfig dev switch1 port … get link` theo `misc.sw_reg.sw_wan_port` của ROM gốc, rồi dùng `ethtool` trên giao diện WAN tĩnh khi dữ liệu switch không đủ, kể cả khi PPPoE chạy bên trên. Hiện Mbps khi driver báo tốc độ, **Down** khi báo mất link và **Unknown** nếu không xác định được thiết bị hoặc tốc độ. WAN chuyển cổng động cần xác minh ánh xạ cổng riêng trên router. |
 | `ping_ms` | Thử một gói tới `1.1.1.1`, rồi `94.140.14.14` nếu lượt đầu thất bại. Khi thiếu kết quả, biểu đồ chừa khoảng trống. |
 | `clients_band` | Đếm theo MAC từ danh sách liên kết Wi-Fi và láng giềng LAN. Mục có dây cần đối chiếu bảng bridge với cổng Ethernet LAN cấu hình. MAC có bằng chứng mâu thuẫn hoặc chưa xác minh được kiểu kết nối được tính vào **Unknown**. |
 
@@ -237,3 +237,10 @@ Helper kiểm tra điểm gắn quy tắc trong các chain fw3 đang chạy trư
 ```
 
 **Nghiệm thu trên CR8806 thật:** thử từ phiên quản trị IPv4 và IPv6, kiểm tra chặn WAN và giữ truy cập LAN trên thiết bị đích, xác nhận thiết bị khác vẫn dùng mạng, đo tác động lên video đang chạy, rồi thử firewall reload, reboot, Resume và gỡ panel. Mô phỏng ngoại tuyến đã bao phủ lỗi áp dụng IPv6 và khôi phục nguyên trạng của hai họ địa chỉ.
+
+### Checklist tương thích ROM CR8806 6.2.33
+
+- Khi dùng `nixio.fs.mkdir` hoặc `nixio.fs.chmod`, truyền chuỗi octal như `"0700"` và `"0600"`. Kiểm tra cả thư mục dữ liệu, tệp tạm và khóa. Áp dụng cùng quy tắc khi cập nhật nhánh Pause / Resume.
+- Đối chiếu công cụ với binary thực tế trong ROM. BusyBox v1.25.1 dùng `timeout -t SECONDS ...`. Trước khi sửa Pause / Resume, kiểm tra trực tiếp cờ và khả năng của `iptables`, `ip6tables`, `conntrack` và cơ chế ECM trên router.
+- Mô phỏng Google Sheets với ô ngày trả về `Date` và chuỗi số như `42.0` trả về `Number`. Xác nhận `sample_id`, `post_mig`, UP/DOWN và ngày vẫn đúng. Chạy ca so sánh chuẩn hóa bằng `node --test google_dashboard/test/migration-coercion.test.js`.
+- Kiểm tra phân nhóm thiết bị với `REACHABLE`, `DELAY`, `PROBE` và `STALE`. Chỉ tính hàng xóm `STALE` nếu MAC vẫn có trong bảng bridge. Kiểm tra khóa quét quá 60 giây được thu hồi và khóa mới vẫn chặn quét đồng thời.

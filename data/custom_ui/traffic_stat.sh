@@ -115,14 +115,28 @@ sample_hw_metrics() {
 }
 
 wan_link_speed() {
-	local dev info speed
-	# On the stock layout network.wan.ifname identifies the Ethernet device
-	# underneath PPPoE. Dynamic WAN needs a verified switch-port mapping.
+	local dev info speed wan_port
+	# Match the stock ethstatus switch mapping. Dynamic WAN requires a live map.
 	[ "$(uci -q get network.dyn_wan.enable)" != 1 ] || return 0
+	wan_port=$(uci -q get misc.sw_reg.sw_wan_port)
+	case "$wan_port" in
+		1|2|3|4)
+			if info=$(timeout -t 3 swconfig dev switch1 port "$wan_port" get link 2>/dev/null); then
+				case "$info" in
+					*link:down*) printf 'down'; return ;;
+					*link:up*)
+						speed=$(printf '%s\n' "$info" | sed -n 's/.*speed:\([1-9][0-9]*\)base[^ ]*.*/\1/p')
+						if [ -n "$speed" ]; then printf '%s' "$speed"; return; fi
+						;;
+				esac
+			fi
+			;;
+	esac
+	# Ethernet WAN can still be queried beneath PPPoE if switch data is unavailable.
 	dev=$(uci -q get network.wan.ifname)
 	case "$dev" in eth[0-9]*) ;; *) return 0 ;; esac
 	case "$dev" in *[!A-Za-z0-9]*) return 0 ;; esac
-	info=$(timeout 3 ethtool "$dev" 2>/dev/null) || return 0
+	info=$(timeout -t 3 ethtool "$dev" 2>/dev/null) || return 0
 	case "$info" in
 		*"Link detected: no"*) printf 'down'; return ;;
 		*"Link detected: yes"*) ;;
@@ -135,7 +149,7 @@ wan_link_speed() {
 sample_ping_ms() {
 	local target result
 	for target in 1.1.1.1 94.140.14.14; do
-		result=$(timeout 3 ping -c 1 -W 2 "$target" 2>/dev/null) || continue
+		result=$(timeout -t 3 ping -c 1 -W 2 "$target" 2>/dev/null) || continue
 		result=$(printf '%s\n' "$result" | awk 'match($0,/time[=<][0-9]+(\.[0-9]+)?/) { print substr($0,RSTART+5,RLENGTH-5); exit }')
 		[ -n "$result" ] || continue
 		printf '%s' "$result"
@@ -147,7 +161,7 @@ sample_clients_band() {
 	local lan radios neighbours fdb wired
 	lan=$(ubus call network.interface.lan status 2>/dev/null | awk -F'"' '/"l3_device":/{print $4; exit}')
 	case "$lan" in ''|-*|*[!A-Za-z0-9_.-]*) return 0 ;; esac
-	radios=$(timeout 3 iwinfo 2>/dev/null)
+	radios=$(timeout -t 3 iwinfo 2>/dev/null)
 	neighbours=$(ip neigh show dev "$lan" 2>/dev/null)
 	fdb=$(brctl showmacs "$lan" 2>/dev/null)
 	wired=$(uci -q get network.lan.ifname)
@@ -160,7 +174,7 @@ sample_clients_band() {
 			}
 		' | while read -r radio band; do
 			case "$radio" in ''|-*|*[!A-Za-z0-9_.-]*) continue ;; esac
-			timeout 3 iwinfo "$radio" assoclist 2>/dev/null | awk -v b="$band" 'NF && length($1)==17 { print "wifi", b, $1 }'
+			timeout -t 3 iwinfo "$radio" assoclist 2>/dev/null | awk -v b="$band" 'NF && length($1)==17 { print "wifi", b, $1 }'
 		done
 		for dev in $wired; do
 			case "$dev" in eth[0-9]*) ;; *) continue ;; esac
@@ -172,7 +186,9 @@ sample_clients_band() {
 			printf 'wired %s\n' "$((port))"
 		done
 		printf '%s\n' "$fdb" | awk 'NF && $1 ~ /^[0-9]+$/ && $3=="no" {print "fdb", $1, $2}'
-		printf '%s\n' "$neighbours" | awk '$NF == "REACHABLE" { for(i=1;i<NF;i++) if($i=="lladdr") print "seen", $(i+1) }'
+		printf '%s\n' "$neighbours" | awk '$NF ~ /^(REACHABLE|DELAY|PROBE|STALE)$/ {
+			for(i=1;i<NF;i++) if($i=="lladdr") print "seen", $(i+1), $NF
+		}'
 	} | awk '
 		function mac(s) {
 			return length(s)==17 && s ~ /^[0-9A-Fa-f:]+$/ && s != "00:00:00:00:00:00"
@@ -183,8 +199,14 @@ sample_clients_band() {
 			if ($2==5) band5[m]=1
 		}
 		$1=="wired" { port[$2]=1 }
-		$1=="fdb" && mac($3) && port[$2] { wired[tolower($3)]=1 }
-		$1=="seen" && mac($2) {seen[tolower($2)]=1}
+		$1=="fdb" && mac($3) {
+			m=tolower($3); learned[m]=1
+			if (port[$2]) wired[m]=1
+		}
+		$1=="seen" && mac($2) {
+			m=tolower($2)
+			if ($3 != "STALE" || learned[m]) seen[m]=1
+		}
 		END {
 			for (m in seen) {
 				if (band2[m] && band5[m]) unknown++
