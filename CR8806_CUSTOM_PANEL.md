@@ -77,8 +77,10 @@ Bản cập nhật này giải quyết 2 mục tiêu chính trên firmware gốc
 | **B** | `SSH Server (Dropbear)` | `dropbear` | Giữ BẬT khi thao tác |
 
 ### 3.4. Network & Extra Tools
-- **Quick DNS Switcher:** Chuyển nhanh giữa `ISP Default`, `Cloudflare (1.1.1.1)`, `Google (8.8.8.8)`, `Quad9 (9.9.9.9)` qua `/etc/dnsmasq.d/xmir_dns.conf`.
-- **Adblock DNS Lite:** Tải danh sách chặn quảng cáo gọn nhẹ từ `adaway.org` (giới hạn tối đa **15.000 domain** để an toàn cho 256MB RAM), tự kiểm tra RAM trống (`> 45MB`), không chặn tên miền Xiaomi Home và tự rollback nếu `dnsmasq --test` lỗi.
+- **Quick DNS Switcher:** Chuyển nhanh giữa `ISP Default`, `AdGuard (94.140.14.14)`, `Cloudflare (1.1.1.1)`, `Google (8.8.8.8)`, `Quad9 (9.9.9.9)` qua `/etc/dnsmasq.d/xmir_dns.conf` (tự động dọn bản sao runtime `/tmp/dnsmasq.d/xmir_dns.conf` khi quay về `ISP Default`).
+- **WAN Watchdog (Auto-Reconnect):** Cron 5 phút/lần ping kiểm tra `1.1.1.1` và `94.140.14.14`; nếu mất mạng 3 lần liên tiếp (~15 phút) sẽ tự kết nối lại cổng WAN (`ubus call network.interface.wan down/up`), có cooldown 60 phút và ghi nhật ký sự kiện gần nhất.
+- **Quick Network Diagnostics:** 1 chạm chạy **Ping Host**, **Test DNS Block** (kiểm tra AdGuard DNS chặn `doubleclick.net` hoặc tên miền tùy chọn) và **Check Public IP / CGNAT** (đối chiếu WAN IP của router với Public IP).
+- **Download Config Backup (`.tar.gz`):** Nút tải trực tiếp file nén sao lưu `/etc/config` và `/data/xmir_custom` về máy tính qua endpoint `/web/custom/backup`.
 - **Wake-on-LAN:** Liệt kê thiết bị LAN từ `/tmp/dhcp.leases` để đánh thức 1 chạm hoặc nhập MAC thủ công, gửi gói UDP Magic Packet trực tiếp bằng `nixio`.
 - **Wi-Fi Region / TX Power Boost:** Chuyển nhanh mã vùng Wi-Fi `CN` / `US` / `AU`.
 - **Hidden `XQFeatures` Overlay:** Bật/tắt `HTTPS Web UI`, `Download Logs`, `Wi-Fi 6 TWT`, `MU-MIMO Switch` bằng lớp bọc Lua trên RAM (nạp lại bytecode gốc `XQFeatures.orig.lua`, không làm mất cấu hình mặc định của CR8806).
@@ -137,3 +139,11 @@ Mốc đối chiếu là tài liệu gốc ở commit `2329680` và ảnh firmwa
 - [ ] Sau khi kết nối lại WAN và khởi động lại, xác nhận ba agent vẫn tắt, lịch OTA và Game Accel vẫn bị vô hiệu hóa, DNS thông thường vẫn hoạt động.
 - [ ] Thử **Restore Service Settings** hoặc lệnh SSH ở mục 5. Đối chiếu cấu hình dịch vụ, cron, hook WAN và DNS với trạng thái trước khi áp dụng.
 - [ ] Thử gỡ qua menu sau khi xác nhận hoàn tác thành công. Kiểm tra Xiaomi Home và đường quản trị LAN sau khi khởi động lại.
+
+### 29/11/2026 — Tối ưu cho AdGuard DNS, bổ sung Watchdog, Chẩn đoán mạng & Sao lưu cấu hình
+
+- Merge toàn bộ commit `8efb8cc` từ nhánh `review/cr8806-service-profile` vào `main`.
+- Vá `do_set_dns()` trong `custom_ctl.sh`: dọn cả bản sao runtime trong `/tmp/dnsmasq.d/` (và `conf-dir` đang dùng) khi quay về `ISP Default`; bổ sung kiểm tra `[ -e "$WOLINK_HOOK" ]` vào `st_isp` trong `do_status()`.
+- Bỏ **Adblock DNS Lite** (tiết kiệm RAM khi đã dùng AdGuard DNS); thêm nút **AdGuard (`94.140.14.14`)** vào Quick DNS Switcher.
+- Bổ sung 3 tiện ích nhẹ mới: **WAN Watchdog (Auto-Reconnect)**, **Quick Network Diagnostics** (`Ping`, `Test DNS Block`, `Check Public IP / CGNAT`) và **Download Config Backup (`.tar.gz`)**.
+- Cập nhật `lang_uninstall.sh` để xóa luôn lịch cron `watchdog_tick` khi gỡ cài đặt.

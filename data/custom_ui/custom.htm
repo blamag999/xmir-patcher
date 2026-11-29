@@ -174,6 +174,9 @@ local ver = require("xiaoqiang.XQVersion").webVersion
             <div class="cp-card">
                 <div class="cp-card-hd">
                     <h3>Network &amp; Extra Tools</h3>
+                    <div class="cp-btn-group">
+                        <a class="cp-btn cp-btn-sm" href="<%=luci.dispatcher.build_url("web", "custom", "backup")%>">Download Config Backup (.tar.gz)</a>
+                    </div>
                 </div>
                 <div class="cp-card-bd">
                     <div class="cp-grid-2">
@@ -182,6 +185,7 @@ local ver = require("xiaoqiang.XQVersion").webVersion
                             <div class="cp-stat-label">Quick DNS Switcher</div>
                             <div class="cp-btn-group" style="margin-top:8px;" id="dns-buttons">
                                 <button class="cp-btn cp-btn-sm" data-dns="isp">ISP Default</button>
+                                <button class="cp-btn cp-btn-sm" data-dns="adguard">AdGuard (94.140.14.14)</button>
                                 <button class="cp-btn cp-btn-sm" data-dns="cloudflare">Cloudflare (1.1.1.1)</button>
                                 <button class="cp-btn cp-btn-sm" data-dns="google">Google (8.8.8.8)</button>
                                 <button class="cp-btn cp-btn-sm" data-dns="quad9">Quad9 (9.9.9.9)</button>
@@ -189,18 +193,18 @@ local ver = require("xiaoqiang.XQVersion").webVersion
                             <div class="cp-stat-sub" style="margin-top:8px;">Public DNS sends queries to the selected provider and can bypass ISP-specific names. ISP Default switches back to the WAN resolver.</div>
                         </div>
 
-                        <!-- Adblock DNS Lite -->
+                        <!-- WAN Watchdog -->
                         <div class="cp-stat">
-                            <div class="cp-stat-label">Adblock DNS Lite (RAM-Safe &le; 15k domains)</div>
+                            <div class="cp-stat-label">WAN Watchdog (Auto-Reconnect)</div>
                             <div class="cp-btn-group" style="margin-top:8px;">
                                 <label class="cp-switch">
-                                    <input type="checkbox" id="chk-adblock">
+                                    <input type="checkbox" id="chk-watchdog">
                                     <span class="cp-slider"></span>
                                 </label>
-                                <span id="adb-status" class="cp-badge cp-badge-off">Disabled</span>
-                                <button class="cp-btn cp-btn-sm" id="btn-adb-update">Update List</button>
+                                <span id="wd-status" class="cp-badge cp-badge-off">Disabled</span>
                             </div>
-                            <div class="cp-stat-sub" style="margin-top:8px;">ON filters DNS and can break some apps or sites. OFF removes the filter. Enabling requires available RAM.</div>
+                            <div class="cp-stat-sub" style="margin-top:8px;">Pings 1.1.1.1 &amp; 94.140.14.14 every 5 min. Reconnects WAN after 3 consecutive failures (60 min cooldown).</div>
+                            <div class="cp-stat-sub" id="wd-log" style="color:#0f172a;margin-top:4px;"></div>
                         </div>
 
                         <!-- Wi-Fi Region -->
@@ -226,6 +230,16 @@ local ver = require("xiaoqiang.XQVersion").webVersion
                             <div class="cp-stat-sub" style="margin-top:8px;">These switches expose firmware flags. HTTPS can affect Web access, log downloads can expose diagnostics, and TWT or MU-MIMO can affect Wi-Fi compatibility.</div>
                         </div>
                     </div>
+
+                    <!-- Quick Network Diagnostics -->
+                    <div class="cp-sec-title" style="margin-top:20px;">Quick Network Diagnostics</div>
+                    <div class="cp-btn-group" style="margin-bottom:8px;">
+                        <input type="text" id="diag-host-input" class="cp-input" placeholder="94.140.14.14 or doubleclick.net">
+                        <button class="cp-btn cp-btn-sm" id="btn-diag-ping">Ping Host</button>
+                        <button class="cp-btn cp-btn-sm" id="btn-diag-dns">Test DNS Block</button>
+                        <button class="cp-btn cp-btn-primary cp-btn-sm" id="btn-diag-ip">Check Public IP / CGNAT</button>
+                    </div>
+                    <pre id="diag-output" style="background:#0f172a;color:#e2e8f0;padding:10px 12px;border-radius:6px;font-size:12px;margin:0;white-space:pre-wrap;display:none;"></pre>
 
                     <!-- Wake-on-LAN -->
                     <div class="cp-sec-title" style="margin-top:20px;">Wake-on-LAN (Native Lua nixio)</div>
@@ -408,9 +422,10 @@ local ver = require("xiaoqiang.XQVersion").webVersion
             $('#dns-buttons button').removeClass('active');
             $('#dns-buttons button[data-dns="' + (tools.dns || 'isp') + '"]').addClass('active');
 
-            $('#chk-adblock').prop('checked', tools.adblock == 1);
-            $('#adb-status').text(tools.adblock == 1 ? ('Enabled (' + (tools.adblock_count || 0) + ' domains)') : 'Disabled')
-                .attr('class', 'cp-badge ' + (tools.adblock == 1 ? 'cp-badge-ok' : 'cp-badge-off'));
+            $('#chk-watchdog').prop('checked', tools.watchdog == 1);
+            $('#wd-status').text(tools.watchdog == 1 ? 'Enabled' : 'Disabled')
+                .attr('class', 'cp-badge ' + (tools.watchdog == 1 ? 'cp-badge-ok' : 'cp-badge-off'));
+            $('#wd-log').text(tools.watchdog_log ? ('Last event: ' + tools.watchdog_log) : '');
 
             $('#wifi-cc-buttons button').removeClass('active');
             $('#wifi-cc-buttons button[data-cc="' + (tools.wifi_country || 'CN') + '"]').addClass('active');
@@ -499,28 +514,43 @@ local ver = require("xiaoqiang.XQVersion").webVersion
         });
     });
 
-    $('#chk-adblock').on('change', function() {
+    $('#chk-watchdog').on('change', function() {
         var mode = this.checked ? 'on' : 'off';
-        toast(mode === 'on' ? 'Enabling Adblock Lite (downloading list)...' : 'Disabling Adblock...');
-        apiCall({ action: 'toggle_adblock', mode: mode }, function(err, res) {
-            if (!err && res && res.ok) {
-                toast(mode === 'on' ? ('Adblock enabled (' + (res.count || 0) + ' domains)') : 'Adblock disabled');
-            } else {
-                toast((res && res.err) || 'Adblock action failed', true);
-            }
+        apiCall({ action: 'toggle_watchdog', mode: mode }, function(err, res) {
+            toast((!err && res && res.ok) ? ('WAN Watchdog turned ' + mode.toUpperCase()) : ((res && res.err) || 'Watchdog update failed'), !!(err || !res || !res.ok));
             refreshStatus(true);
         });
     });
 
-    $('#btn-adb-update').on('click', function() {
-        toast('Updating Adblock list...');
-        apiCall({ action: 'toggle_adblock', mode: 'update' }, function(err, res) {
+    function showDiagOut(text) {
+        $('#diag-output').text(text).show();
+    }
+
+    $('#btn-diag-ping').on('click', function() {
+        var host = $.trim($('#diag-host-input').val()) || '94.140.14.14';
+        showDiagOut('Pinging ' + host + '...');
+        apiCall({ action: 'diag', kind: 'ping', target: host }, function(err, res) {
+            showDiagOut((!err && res && res.ok) ? res.out : ((res && res.err) || 'Ping failed'));
+        });
+    });
+
+    $('#btn-diag-dns').on('click', function() {
+        var domain = $.trim($('#diag-host-input').val()) || 'doubleclick.net';
+        showDiagOut('Testing DNS resolution for ' + domain + '...');
+        apiCall({ action: 'diag', kind: 'dns_test', target: domain }, function(err, res) {
+            showDiagOut((!err && res && res.ok) ? res.out : ((res && res.err) || 'DNS test failed'));
+        });
+    });
+
+    $('#btn-diag-ip').on('click', function() {
+        showDiagOut('Checking WAN & Public IP...');
+        apiCall({ action: 'diag', kind: 'public_ip' }, function(err, res) {
             if (!err && res && res.ok) {
-                toast('Adblock updated (' + (res.count || 0) + ' domains)');
+                var cgnatTxt = res.cgnat === 'yes' ? 'YES (Behind CGNAT / Upstream Router)' : (res.cgnat === 'no' ? 'NO (Direct Public IP)' : 'Unknown');
+                showDiagOut('Router WAN IP : ' + res.wan_ip + '\nPublic IP     : ' + res.pub_ip + '\nCGNAT Status  : ' + cgnatTxt);
             } else {
-                toast((res && res.err) || 'Update failed', true);
+                showDiagOut((res && res.err) || 'Public IP check failed');
             }
-            refreshStatus(true);
         });
     });
 

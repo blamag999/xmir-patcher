@@ -9,6 +9,28 @@ function index()
 
 	local api = entry({"web", "custom", "api"}, call("action_api"), "", 91)
 	api.leaf = true
+
+	local bkp = entry({"web", "custom", "backup"}, call("action_backup"), "", 92)
+	bkp.leaf = true
+end
+
+function action_backup()
+	local http = require("luci.http")
+	local tmp = "/tmp/cr8806-config-backup.tar.gz"
+	os.execute("tar -czf " .. tmp .. " /etc/config /data/xmir_custom 2>/dev/null")
+	local f = io.open(tmp, "rb")
+	if not f then
+		http.status(500, "Backup failed")
+		http.prepare_content("text/plain")
+		http.write("Failed to create config backup archive")
+		return
+	end
+	local data = f:read("*a")
+	f:close()
+	os.remove(tmp)
+	http.header("Content-Disposition", 'attachment; filename="cr8806-config-backup.tar.gz"')
+	http.prepare_content("application/gzip")
+	http.write(data)
 end
 
 local function write_raw_json(str)
@@ -91,13 +113,28 @@ function action_api()
 		return
 	end
 
-	if act == "toggle_adblock" then
+	if act == "toggle_watchdog" then
 		local mode = http.formvalue("mode") or ""
-		if mode ~= "on" and mode ~= "off" and mode ~= "update" then
-			write_raw_json('{"ok":false,"err":"invalid adblock mode"}')
+		if mode ~= "on" and mode ~= "off" then
+			write_raw_json('{"ok":false,"err":"invalid watchdog mode"}')
 			return
 		end
-		write_raw_json(sys.exec(CTL_SH .. " toggle_adblock " .. mode))
+		write_raw_json(sys.exec(CTL_SH .. " toggle_watchdog " .. mode))
+		return
+	end
+
+	if act == "diag" then
+		local kind = http.formvalue("kind") or ""
+		local target = http.formvalue("target") or ""
+		if kind ~= "ping" and kind ~= "public_ip" and kind ~= "dns_test" then
+			write_raw_json('{"ok":false,"err":"invalid diag kind"}')
+			return
+		end
+		if target ~= "" and not target:match("^[A-Za-z0-9%.%-]+$") then
+			write_raw_json('{"ok":false,"err":"invalid target host"}')
+			return
+		end
+		write_raw_json(sys.exec(CTL_SH .. " diag " .. kind .. " " .. target))
 		return
 	end
 

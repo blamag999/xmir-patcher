@@ -44,8 +44,8 @@ if mount | grep -q " on /usr/lib/lua/xiaoqiang "; then
 	rm -rf /tmp/_usr_lib_lua_xiaoqiang
 fi
 
-if [ -f /etc/crontabs/root ] && grep -qE '/lang_patch\.sh|traffic_stat\.sh' /etc/crontabs/root ; then
-	grep -vE '/lang_patch\.sh|traffic_stat\.sh' /etc/crontabs/root > /etc/crontabs/root.new
+if [ -f /etc/crontabs/root ] && grep -qE '/lang_patch\.sh|traffic_stat\.sh|watchdog_tick' /etc/crontabs/root ; then
+	grep -vE '/lang_patch\.sh|traffic_stat\.sh|watchdog_tick' /etc/crontabs/root > /etc/crontabs/root.new
 	mv /etc/crontabs/root.new /etc/crontabs/root
 	/etc/init.d/cron restart
 fi

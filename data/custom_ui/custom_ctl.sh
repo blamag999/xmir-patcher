@@ -336,11 +336,30 @@ do_service_action() {
 	echo '{"ok":true}'
 }
 
+dns_clean_runtime() {
+	local conf_name="${1##*/}" dir item
+	for item in /var/etc/dnsmasq.conf.*; do
+		[ -f "$item" ] || continue
+		dir=$(sed -n 's/^conf-dir=\([^,]*\).*/\1/p' "$item" | head -n 1)
+		[ -n "$dir" ] || continue
+		[ "$dir" = "${1%/*}" ] || rm -f "$dir/$conf_name"
+	done
+	rm -f "/tmp/dnsmasq.d/$conf_name"
+}
+
 do_set_dns() {
 	local preset="$1"
 	case "$preset" in
 		isp)
 			rm -f "$DNS_CONF"
+			dns_clean_runtime "$DNS_CONF"
+			;;
+		adguard)
+			cat <<'EOF' > "$DNS_CONF"
+no-resolv
+server=94.140.14.14
+server=94.140.15.15
+EOF
 			;;
 		cloudflare)
 			cat <<'EOF' > "$DNS_CONF"
@@ -373,69 +392,96 @@ EOF
 	echo '{"ok":true}'
 }
 
-do_toggle_adblock() {
-	local action="$1"
-	if [ "$action" = "off" ]; then
-		rm -f "$ADB_CONF" "$DATA_DIR/adblock.conf"
-		conf_set "adblock" "off"
-		/etc/init.d/dnsmasq restart >/dev/null 2>&1
-		echo '{"ok":true,"count":0}'
+WD_FAIL_FILE="/tmp/xmir_watchdog.fails"
+WD_COOL_FILE="/tmp/xmir_watchdog.last"
+WD_LOG_FILE="/tmp/xmir_watchdog.log"
+CTL_SELF="/etc/crontabs/patches/custom_ui/custom_ctl.sh"
+
+do_toggle_watchdog() {
+	local mode="$1"
+	[ "$mode" = "on" ] || [ "$mode" = "off" ] || { echo '{"ok":false,"err":"invalid mode"}'; return 1; }
+	if [ -f "$CRONTAB" ]; then
+		grep -v "watchdog_tick" "$CRONTAB" > "${CRONTAB}.tmp" 2>/dev/null
+		if [ "$mode" = "on" ]; then
+			echo "*/5 * * * * $CTL_SELF watchdog_tick >/dev/null 2>&1" >> "${CRONTAB}.tmp"
+		fi
+		mv -f "${CRONTAB}.tmp" "$CRONTAB"
+		restart_cron
+	fi
+	rm -f "$WD_FAIL_FILE"
+	conf_set "watchdog" "$mode"
+	echo '{"ok":true}'
+}
+
+do_watchdog_tick() {
+	[ "$(conf_get watchdog)" = "on" ] || return 0
+	if ping -c 1 -W 3 1.1.1.1 >/dev/null 2>&1 || ping -c 1 -W 3 94.140.14.14 >/dev/null 2>&1; then
+		echo "0" > "$WD_FAIL_FILE"
 		return 0
 	fi
-
-	# Safety RAM check: require > 45MB MemAvailable (or MemFree+Cached)
-	local avail_kb=$(awk '/MemAvailable:/{print $2}' /proc/meminfo 2>/dev/null)
-	if [ -z "$avail_kb" ]; then
-		avail_kb=$(awk '/MemFree:|Cached:|Buffers:/{s+=$2} END{print s+0}' /proc/meminfo 2>/dev/null)
+	local fails=0
+	[ -f "$WD_FAIL_FILE" ] && read fails < "$WD_FAIL_FILE"
+	fails=$((fails + 1))
+	echo "$fails" > "$WD_FAIL_FILE"
+	if [ "$fails" -lt 3 ]; then
+		return 0
 	fi
-	if [ "${avail_kb:-0}" -lt 46080 ]; then
-		echo '{"ok":false,"err":"Low free RAM (<45MB), Adblock skipped for stability"}'
-		return 1
+	local now_ts=$(date +%s) last_ts=0
+	[ -f "$WD_COOL_FILE" ] && read last_ts < "$WD_COOL_FILE"
+	if [ $((now_ts - last_ts)) -lt 3600 ]; then
+		return 0
 	fi
-
-	local tmp_raw="/tmp/xmir_adblock.raw"
-	local tmp_conf="/tmp/xmir_adblock.new"
-	# Lightweight adaway hosts (~6,000-8,000 domains), hard-capped at 15,000 lines for 256MB RAM
-	if ! curl -fsSL --connect-timeout 8 --max-time 20 "https://adaway.org/hosts.txt" -o "$tmp_raw" 2>/dev/null; then
-		if [ -f "$DATA_DIR/adblock.conf" ] && [ "$action" = "on" ]; then
-			cp -f "$DATA_DIR/adblock.conf" "$ADB_CONF"
-			conf_set "adblock" "on"
-			/etc/init.d/dnsmasq restart >/dev/null 2>&1
-			local cnt=$(wc -l < "$ADB_CONF" 2>/dev/null || echo 0)
-			echo "{\"ok\":true,\"count\":${cnt:-0},\"cached\":true}"
-			return 0
-		fi
-		rm -f "$tmp_raw"
-		echo '{"ok":false,"err":"Failed to download Adblock list (check Internet)"}'
-		return 1
+	echo "$now_ts" > "$WD_COOL_FILE"
+	echo "0" > "$WD_FAIL_FILE"
+	echo "$(date '+%Y-%m-%d %H:%M:%S') WAN offline (3 checks), reconnecting WAN..." > "$WD_LOG_FILE"
+	if command -v ubus >/dev/null 2>&1; then
+		ubus call network.interface.wan down >/dev/null 2>&1
+		sleep 2
+		ubus call network.interface.wan up >/dev/null 2>&1
+	else
+		ifup wan >/dev/null 2>&1
 	fi
+}
 
-	awk '/^(0\.0\.0\.0|127\.0\.0\.1)[[:space:]]+/ {
-		d=$2;
-		gsub(/\r/, "", d);
-		if (d != "" && d != "localhost" && d != "localhost.localdomain" && d !~ /miwifi\.com$/ && d !~ /xiaomi\.com$/) {
-			print "address=/" d "/0.0.0.0";
-		}
-	}' "$tmp_raw" | sort -u | head -n 15000 > "$tmp_conf"
-	rm -f "$tmp_raw"
+json_escape() {
+	printf '%s' "$1" | sed -e 's/\\/\\\\/g' -e 's/"/\\"/g' -e 's/\r//g' | awk 'BEGIN{ORS=""} {if(NR>1) printf "\\n"; printf "%s", $0}'
+}
 
-	local cnt=$(wc -l < "$tmp_conf" 2>/dev/null || echo 0)
-	if [ "${cnt:-0}" -lt 100 ]; then
-		rm -f "$tmp_conf"
-		echo '{"ok":false,"err":"Downloaded list is empty"}'
-		return 1
-	fi
-
-	mv -f "$tmp_conf" "$ADB_CONF"
-	cp -f "$ADB_CONF" "$DATA_DIR/adblock.conf" 2>/dev/null
-	if ! reload_dnsmasq_safe; then
-		rm -f "$ADB_CONF" "$DATA_DIR/adblock.conf"
-		/etc/init.d/dnsmasq restart >/dev/null 2>&1
-		echo '{"ok":false,"err":"dnsmasq test failed, rolled back"}'
-		return 1
-	fi
-	conf_set "adblock" "on"
-	echo "{\"ok\":true,\"count\":${cnt}}"
+do_diag() {
+	local kind="$1" target="$2" out=""
+	case "$kind" in
+		ping)
+			[ -z "$target" ] && target="94.140.14.14"
+			case "$target" in *[!A-Za-z0-9.-]*|"") echo '{"ok":false,"err":"invalid host"}'; return 1 ;; esac
+			out=$(ping -c 3 -W 2 "$target" 2>&1 | tail -n 6)
+			printf '{"ok":true,"out":"%s"}\n' "$(json_escape "$out")"
+			;;
+		public_ip)
+			local wan_ip="" pub_ip="" cgnat="unknown"
+			if command -v ubus >/dev/null 2>&1; then
+				wan_ip=$(ubus call network.interface.wan status 2>/dev/null | awk -F'"' '/"address":/{print $4; exit}')
+			fi
+			pub_ip=$(curl -fsSL --connect-timeout 5 --max-time 8 https://api.ipify.org 2>/dev/null | tr -cd '0-9.')
+			if [ -n "$wan_ip" ] && [ -n "$pub_ip" ]; then
+				[ "$wan_ip" = "$pub_ip" ] && cgnat="no" || cgnat="yes"
+			fi
+			printf '{"ok":true,"wan_ip":"%s","pub_ip":"%s","cgnat":"%s"}\n' "${wan_ip:-N/A}" "${pub_ip:-Unavailable}" "$cgnat"
+			;;
+		dns_test)
+			[ -z "$target" ] && target="doubleclick.net"
+			case "$target" in *[!A-Za-z0-9.-]*|"") echo '{"ok":false,"err":"invalid domain"}'; return 1 ;; esac
+			if command -v nslookup >/dev/null 2>&1; then
+				out=$(nslookup "$target" 127.0.0.1 2>&1 | head -n 12)
+			else
+				out=$(ping -c 1 -W 2 "$target" 2>&1 | head -n 4)
+			fi
+			printf '{"ok":true,"out":"%s"}\n' "$(json_escape "$out")"
+			;;
+		*)
+			echo '{"ok":false,"err":"invalid diag type"}'
+			return 1
+			;;
+	esac
 }
 
 do_set_wifi_country() {
@@ -511,10 +557,6 @@ do_drop_cache() {
 
 do_apply_boot() {
 	# Re-apply non-persistent RAM configs after reboot
-	local adb=$(conf_get adblock)
-	if [ "$adb" = "on" ] && [ -f "$DATA_DIR/adblock.conf" ]; then
-		cp -f "$DATA_DIR/adblock.conf" "$ADB_CONF"
-	fi
 	local led=$(conf_get svc_front_led)
 	if [ "$led" = "off" ]; then
 		xqled sys_off >/dev/null 2>&1
@@ -524,7 +566,7 @@ do_apply_boot() {
 }
 
 do_status() {
-	# 1. CPU % (0.2s sample from /proc/stat)
+	# 1. CPU % (1s sample from /proc/stat)
 	read _ u1 n1 s1 i1 w1 irq1 sirq1 _ < /proc/stat
 	sleep 1 2>/dev/null || true
 	read _ u2 n2 s2 i2 w2 irq2 sirq2 _ < /proc/stat
@@ -571,7 +613,7 @@ do_status() {
 	local st_telemetry=1
 	[ -f "$BLK_CONF" ] && st_telemetry=0
 	local st_isp=0
-	( [ "$(is_svc_enabled CuInformLoad)" = "1" ] || [ "$(is_svc_enabled wolink)" = "1" ] || [ "$(is_svc_enabled elink)" = "1" ] ) && st_isp=1
+	( [ "$(is_svc_enabled CuInformLoad)" = "1" ] || [ "$(is_svc_enabled wolink)" = "1" ] || [ "$(is_svc_enabled elink)" = "1" ] || [ -e "$WOLINK_HOOK" ] ) && st_isp=1
 	local st_ota=0
 	( [ "$(uci -q get otapred.settings.enabled)" = "1" ] || grep -q "^[^#].*otapredownload" /etc/crontabs/root 2>/dev/null ) && st_ota=1
 	local st_plugin=0
@@ -602,11 +644,9 @@ do_status() {
 	# 6. Extra tools
 	local dns_preset=$(conf_get dns_preset)
 	[ -z "$dns_preset" ] && dns_preset="isp"
-	local adb_on=0 adb_cnt=0
-	if [ -f "$ADB_CONF" ]; then
-		adb_on=1
-		adb_cnt=$(wc -l < "$ADB_CONF" 2>/dev/null || echo 0)
-	fi
+	local wd_on=0 wd_log=""
+	[ "$(conf_get watchdog)" = "on" ] && grep -q "watchdog_tick" "$CRONTAB" 2>/dev/null && wd_on=1
+	[ -f "$WD_LOG_FILE" ] && wd_log=$(cat "$WD_LOG_FILE" 2>/dev/null)
 	local wifi_cc=$(uci -q get wireless.wifi0.country)
 	[ -z "$wifi_cc" ] && wifi_cc=$(uci -q show wireless | awk -F"'" '/\.country=/{print $2; exit}')
 	[ -z "$wifi_cc" ] && wifi_cc="CN"
@@ -640,8 +680,8 @@ do_status() {
 		"${cpu_pct:-0}" "$loadavg" "${uptime_s:-0}" "$mem_total" "$mem_used" "$mem_cached" "$mem_free" "$temp_c" "$nss_on"
 	printf '"services":{"mihome":%s,"telemetry":%s,"isp_bloat":%s,"ota":%s,"plugincenter":%s,"mobile_accel":%s,"telnet":%s,"pppoe_server":%s,"smartcontroller":%s,"miot_wifi":%s,"upnp":%s,"igmpproxy":%s,"front_led":%s,"ssh":%s},' \
 		"$st_mihome" "$st_telemetry" "$st_isp" "$st_ota" "$st_plugin" "$st_accel" "$st_telnet" "$st_pppoe" "$st_smart" "$st_miot" "$st_upnp" "$st_igmp" "$st_led" "$st_ssh"
-	printf '"tools":{"dns":"%s","adblock":%s,"adblock_count":%s,"wifi_country":"%s"},' \
-		"$dns_preset" "$adb_on" "$adb_cnt" "$wifi_cc"
+	printf '"tools":{"dns":"%s","watchdog":%s,"watchdog_log":"%s","wifi_country":"%s"},' \
+		"$dns_preset" "$wd_on" "$(json_escape "$wd_log")" "$wifi_cc"
 	printf '"features":{"https":%s,"downloadlogs":%s,"twt":%s,"wifi_mu_mimo":%s},' \
 		"$f_https" "$f_logs" "$f_twt" "$f_mimo"
 	printf '"traffic":%s,"clients":%s}\n' "$traffic_json" "$clients_json"
@@ -651,7 +691,9 @@ case "$1" in
 	status)            do_status ;;
 	toggle_service|restore_service|apply_recommended|restore_services) do_service_action "$@" ;;
 	set_dns)           do_set_dns "$2" ;;
-	toggle_adblock)    do_toggle_adblock "$2" ;;
+	toggle_watchdog)   do_toggle_watchdog "$2" ;;
+	watchdog_tick)     do_watchdog_tick ;;
+	diag)              do_diag "$2" "$3" ;;
 	set_wifi_country)  do_set_wifi_country "$2" ;;
 	toggle_feature)    do_toggle_feature "$2" "$3" ;;
 	drop_cache)        do_drop_cache ;;
