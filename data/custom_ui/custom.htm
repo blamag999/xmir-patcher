@@ -145,35 +145,15 @@ local ver = require("xiaoqiang.XQVersion").webVersion
             <div class="cp-card">
                 <div class="cp-card-hd">
                     <h3>WAN Traffic Monitor (<span id="tr-iface">--</span>)</h3>
-                    <div class="cp-btn-group">
-                        <button class="cp-btn cp-btn-sm" id="btn-tr-save">Save to Flash</button>
-                        <button class="cp-btn cp-btn-sm cp-btn-danger" id="btn-tr-reset">Reset Counters</button>
-                    </div>
+                    <a class="cp-btn cp-btn-sm" id="tr-dashboard" style="display:none;" target="_blank" rel="noopener noreferrer" hidden>Open Dashboard ↗</a>
                 </div>
                 <div class="cp-card-bd">
-                    <div class="cp-grid-3" style="margin-bottom:16px;">
-                        <div class="cp-stat">
-                            <div class="cp-stat-label">Live WAN Speed</div>
-                            <div class="cp-stat-val" style="font-size:17px;">&darr; <span id="tr-spd-down">--</span></div>
-                            <div class="cp-stat-sub">&uarr; <span id="tr-spd-up">--</span></div>
-                        </div>
-                        <div class="cp-stat">
-                            <div class="cp-stat-label">Today (<span id="tr-today-date">--</span>)</div>
-                            <div class="cp-stat-val" id="tr-today-total">--</div>
-                            <div class="cp-stat-sub">&darr; <span id="tr-today-rx">--</span> &nbsp;|&nbsp; &uarr; <span id="tr-today-tx">--</span></div>
-                        </div>
-                        <div class="cp-stat">
-                            <div class="cp-stat-label">This Month (<span id="tr-month-name">--</span>)</div>
-                            <div class="cp-stat-val" id="tr-month-total">--</div>
-                            <div class="cp-stat-sub">&darr; <span id="tr-month-rx">--</span> &nbsp;|&nbsp; &uarr; <span id="tr-month-tx">--</span></div>
-                        </div>
-                    </div>
                     <table class="cp-table">
                         <thead>
                             <tr><th>Month</th><th>Download</th><th>Upload</th><th>Total</th></tr>
                         </thead>
-                        <tbody id="tr-history-body">
-                            <tr><td colspan="4" style="color:#94a3b8;">Loading traffic history...</td></tr>
+                        <tbody>
+                            <tr><td id="tr-month-name">--</td><td id="tr-month-rx">--</td><td id="tr-month-tx">--</td><td><strong id="tr-month-total">--</strong></td></tr>
                         </tbody>
                     </table>
                 </div>
@@ -288,6 +268,12 @@ local ver = require("xiaoqiang.XQVersion").webVersion
                             <button class="cp-btn cp-btn-primary cp-btn-sm" id="btn-gs-save">Save</button>
                             <button class="cp-btn cp-btn-sm" id="btn-gs-test">Push Now</button>
                         </div>
+                        <div class="cp-btn-group" style="margin-bottom:8px;">
+                            <input type="password" id="gs-view-url" class="cp-input" style="width:360px;" placeholder="Apps Script view URL with VIEW_TOKEN" aria-label="Dashboard view URL" autocomplete="off">
+                            <button class="cp-btn cp-btn-sm" id="btn-gs-view-save" type="button">Save Dashboard Link</button>
+                            <button class="cp-btn cp-btn-sm" id="btn-gs-view-clear" type="button">Forget Link</button>
+                        </div>
+                        <div class="cp-stat-sub">Saved in this browser. Bookmark the opened dashboard or add it to your home screen for access outside the LAN.</div>
                         <div class="cp-stat-sub">Samples every 5 min in RAM, pushes 6-sample batch every 30 min (no OAuth, zero NAND writes). <span id="gs-log" style="color:#0f172a;"></span></div>
                     </div>
 
@@ -348,7 +334,6 @@ local ver = require("xiaoqiang.XQVersion").webVersion
 (function() {
     var STOCK_DEVICE_URL = '<%=luci.dispatcher.build_url("api", "misystem", "devicelist")%>';
     var API_URL = '<%=luci.dispatcher.build_url("web", "custom", "api")%>';
-    var prevRaw = null;
     var pollTimer = null;
 
     var GROUP_A = [
@@ -386,13 +371,6 @@ local ver = require("xiaoqiang.XQVersion").webVersion
         if (b >= 1048576)       return (b / 1048576).toFixed(1) + ' MB';
         if (b >= 1024)          return (b / 1024).toFixed(1) + ' KB';
         return b + ' B';
-    }
-
-    function fmtSpeed(bps) {
-        bps = Number(bps) || 0;
-        if (bps >= 1048576) return (bps / 1048576).toFixed(2) + ' MB/s';
-        if (bps >= 1024)    return (bps / 1024).toFixed(1) + ' KB/s';
-        return Math.round(bps) + ' B/s';
     }
 
     function fmtUptime(s) {
@@ -690,41 +668,12 @@ local ver = require("xiaoqiang.XQVersion").webVersion
                 // 2. Traffic
                 var tr = data.traffic || {};
                 $('#tr-iface').text(tr.iface || '--');
-                if (tr.ts && tr.raw_rx !== undefined) {
-                    if (prevRaw && prevRaw.iface === tr.iface && tr.ts > prevRaw.ts) {
-                        var dt = tr.ts - prevRaw.ts;
-                        var drx = tr.raw_rx - prevRaw.rx;
-                        var dtx = tr.raw_tx - prevRaw.tx;
-                        if (drx < 0) drx = 0;
-                        if (dtx < 0) dtx = 0;
-                        $('#tr-spd-down').text(fmtSpeed(drx / dt));
-                        $('#tr-spd-up').text(fmtSpeed(dtx / dt));
-                    }
-                    prevRaw = { iface: tr.iface, ts: tr.ts, rx: tr.raw_rx, tx: tr.raw_tx };
-                }
-                if (tr.today) {
-                    $('#tr-today-date').text(tr.today.date || '--');
-                    $('#tr-today-rx').text(fmtBytes(tr.today.rx));
-                    $('#tr-today-tx').text(fmtBytes(tr.today.tx));
-                    $('#tr-today-total').text(fmtBytes((Number(tr.today.rx)||0) + (Number(tr.today.tx)||0)));
-                }
-                if (tr.month) {
-                    $('#tr-month-name').text(tr.month.month || '--');
-                    $('#tr-month-rx').text(fmtBytes(tr.month.rx));
-                    $('#tr-month-tx').text(fmtBytes(tr.month.tx));
-                    $('#tr-month-total').text(fmtBytes((Number(tr.month.rx)||0) + (Number(tr.month.tx)||0)));
-                }
-                var hist = tr.history || [];
-                if (hist.length > 0) {
-                    var hhtml = '';
-                    for (var i = 0; i < hist.length; i++) {
-                        var r = hist[i];
-                        hhtml += '<tr><td>' + r.month + '</td><td>' + fmtBytes(r.rx) + '</td><td>' + fmtBytes(r.tx) + '</td><td><strong>' + fmtBytes((Number(r.rx)||0)+(Number(r.tx)||0)) + '</strong></td></tr>';
-                    }
-                    $('#tr-history-body').html(hhtml);
-                } else {
-                    $('#tr-history-body').html('<tr><td colspan="4" style="color:#94a3b8;">No history recorded yet.</td></tr>');
-                }
+                var month = tr.month || {};
+                var hasMonth = !!month.month;
+                $('#tr-month-name').text(hasMonth ? month.month : '--');
+                $('#tr-month-rx').text(hasMonth ? fmtBytes(month.rx) : '--');
+                $('#tr-month-tx').text(hasMonth ? fmtBytes(month.tx) : '--');
+                $('#tr-month-total').text(hasMonth ? fmtBytes((Number(month.rx) || 0) + (Number(month.tx) || 0)) : '--');
 
                 // 3. Services
                 var svcs = data.services || {};
@@ -745,7 +694,6 @@ local ver = require("xiaoqiang.XQVersion").webVersion
 
                 var gs = tools.gsheet || {};
                 $('#chk-gsheet').prop('checked', gs.enabled == 1);
-                $('#btn-tr-save').toggle(gs.enabled != 1);
                 $('#gs-status').text(gs.enabled == 1 ? 'Enabled' : 'Disabled')
                     .attr('class', 'cp-badge ' + (gs.enabled == 1 ? 'cp-badge-ok' : 'cp-badge-off'));
                 $('#gs-queue').text('Queued in RAM: ' + (gs.queue || 0) + ' samples');
@@ -781,20 +729,6 @@ local ver = require("xiaoqiang.XQVersion").webVersion
     $('#btn-drop-cache').on('click', function() {
         apiCall({ action: 'drop_cache' }, function(err, res) {
             toast((!err && res && res.ok) ? 'RAM cache cleared' : 'Failed to clear cache', !!(err || !res || !res.ok));
-            refreshStatus(true);
-        });
-    });
-
-    $('#btn-tr-save').on('click', function() {
-        apiCall({ action: 'traffic_save' }, function(err, res) {
-            toast((!err && res && res.ok) ? 'Traffic database saved to Flash' : 'Save failed', !!(err || !res || !res.ok));
-        });
-    });
-
-    $('#btn-tr-reset').on('click', function() {
-        if (!confirm('Reset all traffic counters and monthly history?')) return;
-        apiCall({ action: 'traffic_reset' }, function(err, res) {
-            toast((!err && res && res.ok) ? 'Traffic counters reset' : 'Reset failed', !!(err || !res || !res.ok));
             refreshStatus(true);
         });
     });
@@ -860,6 +794,62 @@ local ver = require("xiaoqiang.XQVersion").webVersion
             toast((!err && res && res.ok) ? 'Watchdog error cleared (no immediate reconnect)' : 'Failed to clear error', !!(err || !res || !res.ok));
             refreshStatus(true);
         });
+    });
+
+    var dashboardLinkKey = 'xmir.dashboardViewUrl';
+
+    function validDashboardUrl(value) {
+        try {
+            var url = new URL(value);
+            if (url.origin === 'https://script.google.com' && !url.username && !url.password &&
+                /^\/macros\/s\/[A-Za-z0-9_-]+\/exec$/.test(url.pathname) && url.searchParams.get('token')) {
+                return url.href;
+            }
+        } catch (err) {
+            return '';
+        }
+        return '';
+    }
+
+    function showDashboardLink(value) {
+        var link = document.getElementById('tr-dashboard');
+        link.style.display = value ? '' : 'none';
+        if (value) link.href = value;
+        else link.removeAttribute('href');
+    }
+
+    try {
+        showDashboardLink(validDashboardUrl(localStorage.getItem(dashboardLinkKey)));
+    } catch (err) {
+        showDashboardLink('');
+    }
+
+    $('#btn-gs-view-save').on('click', function() {
+        var url = validDashboardUrl($.trim($('#gs-view-url').val()));
+        if (!url) {
+            toast('Enter an Apps Script dashboard view URL with a token', true);
+            return;
+        }
+        try {
+            localStorage.setItem(dashboardLinkKey, url);
+        } catch (err) {
+            toast('This browser could not save the dashboard link', true);
+            return;
+        }
+        $('#gs-view-url').val('');
+        showDashboardLink(url);
+        toast('Dashboard link saved in this browser');
+    });
+
+    $('#btn-gs-view-clear').on('click', function() {
+        try {
+            localStorage.removeItem(dashboardLinkKey);
+        } catch (err) {
+            toast('This browser could not remove the saved link', true);
+            return;
+        }
+        $('#gs-view-url').val('');
+        showDashboardLink('');
     });
 
     function saveGsheet() {
