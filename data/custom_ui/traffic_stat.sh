@@ -209,7 +209,7 @@ sample_clients_band() {
 		}
 		END {
 			for (m in seen) {
-				if (band2[m] && band5[m]) unknown++
+				if ((band2[m] && band5[m]) || ((band2[m] || band5[m]) && wired[m])) unknown++
 				else if (band2[m]) two++
 				else if (band5[m]) five++
 				else if (wired[m]) lan++

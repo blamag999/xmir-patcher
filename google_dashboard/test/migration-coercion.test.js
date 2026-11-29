@@ -40,3 +40,24 @@ test('v3 copy accepts Sheets date and numeric coercion without dropping meaningf
     assert.equal(context.verifyV3Copy_(source, damaged), false, `column ${column} changed`);
   }
 });
+
+test('getSheetTimeZone_ caches getSpreadsheetTimeZone across calls', () => {
+  let tzCalls = 0;
+  const cachedContext = vm.createContext({
+    SpreadsheetApp: {
+      getActiveSpreadsheet: () => ({
+        getSpreadsheetTimeZone: () => {
+          tzCalls += 1;
+          return 'Asia/Ho_Chi_Minh';
+        },
+      }),
+    },
+    Utilities: context.Utilities,
+  });
+  vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'Code.gs'), 'utf8'), cachedContext);
+
+  const d = new Date('2026-11-28T17:00:00Z');
+  assert.equal(cachedContext.sheetDateText_(d, 'yyyy-MM-dd'), '2026-11-29');
+  assert.equal(cachedContext.sheetDateText_(d, 'yyyy-MM-dd HH:mm:ss'), '2026-11-29 00:00:00');
+  assert.equal(tzCalls, 1);
+});
