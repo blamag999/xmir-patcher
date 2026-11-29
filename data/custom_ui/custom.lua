@@ -740,5 +740,105 @@ function action_api()
 		return
 	end
 
+	if act == "router_health" then
+		local fs = require("nixio.fs")
+		local function read_first_num(path)
+			local f = io.open(path, "r")
+			if not f then return nil end
+			local line = f:read("*l")
+			f:close()
+			return line and tonumber(line:match("(%d+)")) or nil
+		end
+
+		local mem_avail, mem_free, mem_buf, mem_cached, sunreclaim
+		read_lines("/proc/meminfo", function(line)
+			local k, v = line:match("^([%w_]+):%s*(%d+)")
+			if not k then return end
+			v = tonumber(v)
+			if k == "MemAvailable" then mem_avail = v
+			elseif k == "MemFree" then mem_free = v
+			elseif k == "Buffers" then mem_buf = v
+			elseif k == "Cached" then mem_cached = v
+			elseif k == "SUnreclaim" then sunreclaim = v
+			end
+		end)
+		local mem_estimated = false
+		local mem_source = "MemAvailable"
+		if not mem_avail then
+			if mem_free and mem_buf and mem_cached then
+				mem_avail = mem_free + mem_buf + mem_cached
+				mem_estimated = true
+				mem_source = "MemFree+Buffers+Cached"
+			else
+				mem_source = nil
+			end
+		end
+
+		local ct_count = read_first_num("/proc/sys/net/netfilter/nf_conntrack_count")
+			or read_first_num("/proc/sys/net/ipv4/netfilter/ip_conntrack_count")
+		local ct_max = read_first_num("/proc/sys/net/netfilter/nf_conntrack_max")
+			or read_first_num("/proc/sys/net/ipv4/netfilter/ip_conntrack_max")
+
+		local procs = {}
+		local pdir = fs and fs.dir and fs.dir("/proc")
+		if pdir then
+			for entry in pdir do
+				if entry:match("^%d+$") then
+					local pname, rss
+					read_lines("/proc/" .. entry .. "/status", function(line)
+						if not pname then pname = line:match("^Name:%s*(.+)$") end
+						if not rss then
+							local kb = line:match("^VmRSS:%s*(%d+)")
+							if kb then rss = tonumber(kb) end
+						end
+					end)
+					if pname and rss and rss > 0 then
+						procs[#procs + 1] = { pid = tonumber(entry), name = pname, rss_kb = rss }
+					end
+				end
+			end
+		end
+		table.sort(procs, function(a, b)
+			if a.rss_kb ~= b.rss_kb then return a.rss_kb > b.rss_kb end
+			return a.pid < b.pid
+		end)
+		local top_procs = {}
+		for i = 1, math.min(10, #procs) do
+			top_procs[i] = procs[i]
+		end
+
+		local now_ts = os.time()
+		local uptime_s = monotonic_seconds()
+		local last_tick = read_first_num("/tmp/xmir_traffic.last_tick")
+		local age_sec = (last_tick and now_ts >= last_tick) and (now_ts - last_tick) or nil
+		local cron_state
+		if last_tick then
+			cron_state = (age_sec and age_sec > 600) and "delayed" or "ok"
+		elseif uptime_s and uptime_s < 600 then
+			cron_state = "just_booted"
+		else
+			cron_state = "delayed"
+		end
+
+		http.prepare_content("application/json")
+		http.write_json({
+			ok = true,
+			mem_available_kb = mem_avail,
+			mem_available_estimated = mem_estimated,
+			mem_available_source = mem_source,
+			sunreclaim_kb = sunreclaim,
+			conntrack_count = ct_count,
+			conntrack_max = ct_max,
+			top_processes = top_procs,
+			cron_traffic = {
+				last_tick = last_tick,
+				age_sec = age_sec,
+				uptime_sec = uptime_s and math.floor(uptime_s) or nil,
+				status = cron_state
+			}
+		})
+		return
+	end
+
 	write_raw_json('{"ok":false,"err":"unknown action"}')
 end

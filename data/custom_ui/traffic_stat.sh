@@ -12,6 +12,7 @@ GSHEET_CONF="$DATA_DIR/gsheet.conf"
 RAM_DB="/tmp/xmir_traffic.db"
 STATE_FILE="/tmp/xmir_traffic.state"
 TICK_FILE="/tmp/xmir_traffic.ticks"
+LAST_TICK_FILE="/tmp/xmir_traffic.last_tick"
 QUEUE_FILE="/tmp/xmir_gsheet_queue.tsv"
 INFLIGHT_FILE="/tmp/xmir_gsheet_inflight.tsv"
 GSHEET_TICK="/tmp/xmir_gsheet.ticks"
@@ -525,6 +526,7 @@ do_tick() {
 	awk -F'|' '$1 == "D" {print}' "$RAM_DB" > "${RAM_DB}.trim"
 	awk -F'|' '$1 == "M" {print}' "$RAM_DB" | sort -t'|' -k2,2 | tail -n 12 >> "${RAM_DB}.trim"
 	mv -f "${RAM_DB}.trim" "$RAM_DB"
+	printf '%s\n' "$now_ts" > "${LAST_TICK_FILE}.tmp.$$" && mv -f "${LAST_TICK_FILE}.tmp.$$" "$LAST_TICK_FILE"
 
 	if is_cloud_enabled; then
 		# Cloud mode: ZERO NAND writes; queue in RAM & push batch every 6 ticks (30 min)

@@ -68,6 +68,8 @@ local ver = require("xiaoqiang.XQVersion").webVersion
                 <div class="cp-card-hd">
                     <h3>System &amp; Hardware Overview</h3>
                     <div class="cp-btn-group">
+                        <span id="cp-stale-badge" class="cp-badge cp-badge-warn" style="display:none;">Dữ liệu cũ</span>
+                        <span id="cp-last-updated" class="cp-stat-sub" style="margin:0;"></span>
                         <span id="cp-nss-badge" class="cp-badge cp-badge-off">NSS Offload: --</span>
                         <button class="cp-btn cp-btn-sm" id="btn-drop-cache">Drop RAM Cache</button>
                         <button class="cp-btn cp-btn-sm" id="btn-refresh">Refresh</button>
@@ -98,6 +100,43 @@ local ver = require("xiaoqiang.XQVersion").webVersion
                             <div class="cp-stat-sub">Flash-safe RAM Overlay</div>
                         </div>
                     </div>
+                    <details id="router-health-box" style="margin-top:14px;">
+                        <summary style="cursor:pointer;font-size:13px;font-weight:600;color:#334155;">Router Health Details (on-demand)</summary>
+                        <div style="margin-top:10px;">
+                            <div class="cp-btn-group" style="margin-bottom:10px;">
+                                <button type="button" class="cp-btn cp-btn-sm" id="btn-health-refresh">Cập nhật sức khỏe</button>
+                                <span id="health-status-msg" class="cp-stat-sub" style="margin:0;"></span>
+                            </div>
+                            <div class="cp-grid-4" style="margin-bottom:12px;">
+                                <div class="cp-stat">
+                                    <div class="cp-stat-label">RAM khả dụng</div>
+                                    <div class="cp-stat-val" id="health-mem-avail" style="font-size:16px;">--</div>
+                                    <div class="cp-stat-sub" id="health-mem-src"></div>
+                                </div>
+                                <div class="cp-stat">
+                                    <div class="cp-stat-label">SUnreclaim</div>
+                                    <div class="cp-stat-val" id="health-sunreclaim" style="font-size:16px;">--</div>
+                                </div>
+                                <div class="cp-stat">
+                                    <div class="cp-stat-label">Conntrack</div>
+                                    <div class="cp-stat-val" id="health-conntrack" style="font-size:16px;">--</div>
+                                </div>
+                                <div class="cp-stat">
+                                    <div class="cp-stat-label">Traffic Cron (5m)</div>
+                                    <div class="cp-stat-val" id="health-cron" style="font-size:16px;">--</div>
+                                    <div class="cp-stat-sub" id="health-cron-sub"></div>
+                                </div>
+                            </div>
+                            <table class="cp-table">
+                                <thead>
+                                    <tr><th>Process</th><th style="width:90px;">PID</th><th style="width:120px;">RSS</th></tr>
+                                </thead>
+                                <tbody id="health-proc-body">
+                                    <tr><td colspan="3" style="color:#94a3b8;">Mở mục này để tải chi tiết.</td></tr>
+                                </tbody>
+                            </table>
+                        </div>
+                    </details>
                 </div>
             </div>
 
@@ -370,6 +409,7 @@ local ver = require("xiaoqiang.XQVersion").webVersion
             data: params,
             dataType: 'json',
             timeout: 25000,
+            global: false,
             success: function(res) { cb(null, res); },
             error: function() { cb('Request failed'); }
         });
@@ -488,6 +528,7 @@ local ver = require("xiaoqiang.XQVersion").webVersion
             url: STOCK_DEVICE_URL,
             dataType: 'json',
             timeout: 5000,
+            global: false,
             success: function(res) {
                 if (!res || res.code !== 0 || !Array.isArray(res.list)) return;
                 stockNames = Object.create(null);
@@ -533,14 +574,43 @@ local ver = require("xiaoqiang.XQVersion").webVersion
         updateDevices({ action: 'device_trust_current', macs: macs }, 'Selected devices trusted');
     });
 
-    function renderServiceRows(tbodyId, list, states) {
+    function escHtml(s) {
+        return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+    }
+
+    function fmtClock(d) {
+        function p(n) { return (n < 10 ? '0' : '') + n; }
+        return p(d.getHours()) + ':' + p(d.getMinutes()) + ':' + p(d.getSeconds());
+    }
+
+    function renderServiceDetailsHtml(d) {
+        if (!d) return '';
+        var parts = [];
+        if (d.boot !== null && d.boot !== undefined) {
+            parts.push('<span class="cp-badge ' + (d.boot == 1 ? 'cp-badge-ok' : 'cp-badge-off') + '">Boot: ' + (d.boot == 1 ? 'ON' : 'OFF') + '</span>');
+        }
+        if (d.proc !== null && d.proc !== undefined) {
+            parts.push('<span class="cp-badge ' + (d.proc == 1 ? 'cp-badge-ok' : 'cp-badge-off') + '">Proc: ' + (d.proc == 1 ? 'UP' : 'DOWN') + '</span>');
+        }
+        if (d.cron !== null && d.cron !== undefined) {
+            parts.push('<span class="cp-badge ' + (d.cron == 1 ? 'cp-badge-warn' : 'cp-badge-off') + '">Cron: ' + (d.cron == 1 ? 'ON' : 'OFF') + '</span>');
+        }
+        if (d.bind !== null && d.bind !== undefined) {
+            var bindText = d.bind ? ('Local bind: ' + escHtml(d.bind)) : 'Local bind: Closed';
+            parts.push('<span class="cp-badge ' + (d.bind ? 'cp-badge-ok' : 'cp-badge-off') + '">' + bindText + '</span>');
+        }
+        return parts.length ? ('<div style="margin-top:4px;display:flex;gap:4px;flex-wrap:wrap;">' + parts.join('') + '</div>') : '';
+    }
+
+    function renderServiceRows(tbodyId, list, states, details) {
         var html = '';
         for (var i = 0; i < list.length; i++) {
             var it = list[i];
             var on = states[it.key] == 1;
+            var det = details && details[it.key];
             html += '<tr>' +
                 '<td><strong>' + it.title + '</strong></td>' +
-                '<td style="color:#475569;">' + it.desc + '</td>' +
+                '<td style="color:#475569;">' + it.desc + renderServiceDetailsHtml(det) + '</td>' +
                 '<td><span class="cp-badge ' + (on ? 'cp-badge-ok' : 'cp-badge-off') + '">' + (on ? 'ON' : 'OFF') + '</span></td>' +
                 '<td><label class="cp-switch"><input type="checkbox" class="chk-svc" data-svc="' + it.key + '"' + (on ? ' checked' : '') + '><span class="cp-slider"></span></label></td>' +
                 '</tr>';
@@ -548,104 +618,159 @@ local ver = require("xiaoqiang.XQVersion").webVersion
         document.getElementById(tbodyId).innerHTML = html;
     }
 
+    var statusInFlight = false;
+    var statusPending = false;
+    var statusPendingManual = false;
+    var pollDelayMs = 6000;
+    var hasValidStatus = false;
+    var lastUpdatedAt = null;
+    var slowRecheckTimer = null;
+
+    function scheduleNextPoll() {
+        clearTimeout(pollTimer);
+        pollTimer = null;
+        if (document.hidden || document.visibilityState === 'hidden') return;
+        pollTimer = setTimeout(function() { refreshStatus(true); }, pollDelayMs);
+    }
+
+    function scheduleSlowDaemonRecheck() {
+        clearTimeout(slowRecheckTimer);
+        slowRecheckTimer = setTimeout(function() {
+            slowRecheckTimer = null;
+            if (!document.hidden && document.visibilityState !== 'hidden') {
+                refreshStatus(true);
+            }
+        }, 2500);
+    }
+
     function refreshStatus(silent) {
+        if (statusInFlight) {
+            statusPending = true;
+            if (!silent) statusPendingManual = true;
+            return;
+        }
+        clearTimeout(pollTimer);
+        pollTimer = null;
+        statusInFlight = true;
         apiCall({ action: 'status' }, function(err, data) {
+            statusInFlight = false;
             if (err || !data || !data.ok) {
+                if (hasValidStatus) {
+                    $('#cp-stale-badge').show();
+                    if (lastUpdatedAt) $('#cp-last-updated').text('Cập nhật: ' + fmtClock(lastUpdatedAt));
+                }
+                pollDelayMs = Math.min(30000, pollDelayMs * 2);
                 if (!silent) toast('Failed to load router status', true);
-                return;
-            }
-            // 1. System
-            var s = data.sys || {};
-            var cpu = Number(s.cpu) || 0;
-            $('#sys-cpu').text(cpu.toFixed(1));
-            $('#sys-load').text(s.load || '--');
-            $('#bar-cpu').css('width', Math.min(100, cpu) + '%').attr('class', 'cp-bar-fill' + (cpu > 85 ? ' danger' : (cpu > 60 ? ' warn' : '')));
-
-            var ramTot = Number(s.mem_total) || 1;
-            var ramUsed = Number(s.mem_used) || 0;
-            var ramPct = Math.round(ramUsed * 100 / ramTot);
-            $('#sys-ram-pct').text(ramPct);
-            $('#bar-ram').css('width', Math.min(100, ramPct) + '%').attr('class', 'cp-bar-fill' + (ramPct > 85 ? ' danger' : (ramPct > 70 ? ' warn' : '')));
-            $('#sys-ram-detail').text((ramUsed / 1024).toFixed(1) + ' / ' + (ramTot / 1024).toFixed(0) + ' MB (Cache: ' + ((Number(s.mem_cached)||0)/1024).toFixed(1) + ' MB)');
-
-            $('#sys-temp').text(s.temp || '--');
-            $('#sys-uptime').text(fmtUptime(s.uptime));
-            $('#cp-nss-badge').text('NSS Offload: ' + (s.nss ? 'Active' : 'Inactive')).attr('class', 'cp-badge ' + (s.nss ? 'cp-badge-ok' : 'cp-badge-warn'));
-
-            // 2. Traffic
-            var tr = data.traffic || {};
-            $('#tr-iface').text(tr.iface || '--');
-            if (tr.ts && tr.raw_rx !== undefined) {
-                if (prevRaw && prevRaw.iface === tr.iface && tr.ts > prevRaw.ts) {
-                    var dt = tr.ts - prevRaw.ts;
-                    var drx = tr.raw_rx - prevRaw.rx;
-                    var dtx = tr.raw_tx - prevRaw.tx;
-                    if (drx < 0) drx = 0;
-                    if (dtx < 0) dtx = 0;
-                    $('#tr-spd-down').text(fmtSpeed(drx / dt));
-                    $('#tr-spd-up').text(fmtSpeed(dtx / dt));
-                }
-                prevRaw = { iface: tr.iface, ts: tr.ts, rx: tr.raw_rx, tx: tr.raw_tx };
-            }
-            if (tr.today) {
-                $('#tr-today-date').text(tr.today.date || '--');
-                $('#tr-today-rx').text(fmtBytes(tr.today.rx));
-                $('#tr-today-tx').text(fmtBytes(tr.today.tx));
-                $('#tr-today-total').text(fmtBytes((Number(tr.today.rx)||0) + (Number(tr.today.tx)||0)));
-            }
-            if (tr.month) {
-                $('#tr-month-name').text(tr.month.month || '--');
-                $('#tr-month-rx').text(fmtBytes(tr.month.rx));
-                $('#tr-month-tx').text(fmtBytes(tr.month.tx));
-                $('#tr-month-total').text(fmtBytes((Number(tr.month.rx)||0) + (Number(tr.month.tx)||0)));
-            }
-            var hist = tr.history || [];
-            if (hist.length > 0) {
-                var hhtml = '';
-                for (var i = 0; i < hist.length; i++) {
-                    var r = hist[i];
-                    hhtml += '<tr><td>' + r.month + '</td><td>' + fmtBytes(r.rx) + '</td><td>' + fmtBytes(r.tx) + '</td><td><strong>' + fmtBytes((Number(r.rx)||0)+(Number(r.tx)||0)) + '</strong></td></tr>';
-                }
-                $('#tr-history-body').html(hhtml);
             } else {
-                $('#tr-history-body').html('<tr><td colspan="4" style="color:#94a3b8;">No history recorded yet.</td></tr>');
+                hasValidStatus = true;
+                lastUpdatedAt = new Date();
+                pollDelayMs = 6000;
+                $('#cp-stale-badge').hide();
+                $('#cp-last-updated').text('Cập nhật: ' + fmtClock(lastUpdatedAt));
+
+                // 1. System
+                var s = data.sys || {};
+                var cpu = Number(s.cpu) || 0;
+                $('#sys-cpu').text(cpu.toFixed(1));
+                $('#sys-load').text(s.load || '--');
+                $('#bar-cpu').css('width', Math.min(100, cpu) + '%').attr('class', 'cp-bar-fill' + (cpu > 85 ? ' danger' : (cpu > 60 ? ' warn' : '')));
+
+                var ramTot = Number(s.mem_total) || 1;
+                var ramUsed = Number(s.mem_used) || 0;
+                var ramPct = Math.round(ramUsed * 100 / ramTot);
+                $('#sys-ram-pct').text(ramPct);
+                $('#bar-ram').css('width', Math.min(100, ramPct) + '%').attr('class', 'cp-bar-fill' + (ramPct > 85 ? ' danger' : (ramPct > 70 ? ' warn' : '')));
+                $('#sys-ram-detail').text((ramUsed / 1024).toFixed(1) + ' / ' + (ramTot / 1024).toFixed(0) + ' MB (Cache: ' + ((Number(s.mem_cached)||0)/1024).toFixed(1) + ' MB)');
+
+                $('#sys-temp').text(s.temp || '--');
+                $('#sys-uptime').text(fmtUptime(s.uptime));
+                $('#cp-nss-badge').text('NSS Offload: ' + (s.nss ? 'Active' : 'Inactive')).attr('class', 'cp-badge ' + (s.nss ? 'cp-badge-ok' : 'cp-badge-warn'));
+
+                // 2. Traffic
+                var tr = data.traffic || {};
+                $('#tr-iface').text(tr.iface || '--');
+                if (tr.ts && tr.raw_rx !== undefined) {
+                    if (prevRaw && prevRaw.iface === tr.iface && tr.ts > prevRaw.ts) {
+                        var dt = tr.ts - prevRaw.ts;
+                        var drx = tr.raw_rx - prevRaw.rx;
+                        var dtx = tr.raw_tx - prevRaw.tx;
+                        if (drx < 0) drx = 0;
+                        if (dtx < 0) dtx = 0;
+                        $('#tr-spd-down').text(fmtSpeed(drx / dt));
+                        $('#tr-spd-up').text(fmtSpeed(dtx / dt));
+                    }
+                    prevRaw = { iface: tr.iface, ts: tr.ts, rx: tr.raw_rx, tx: tr.raw_tx };
+                }
+                if (tr.today) {
+                    $('#tr-today-date').text(tr.today.date || '--');
+                    $('#tr-today-rx').text(fmtBytes(tr.today.rx));
+                    $('#tr-today-tx').text(fmtBytes(tr.today.tx));
+                    $('#tr-today-total').text(fmtBytes((Number(tr.today.rx)||0) + (Number(tr.today.tx)||0)));
+                }
+                if (tr.month) {
+                    $('#tr-month-name').text(tr.month.month || '--');
+                    $('#tr-month-rx').text(fmtBytes(tr.month.rx));
+                    $('#tr-month-tx').text(fmtBytes(tr.month.tx));
+                    $('#tr-month-total').text(fmtBytes((Number(tr.month.rx)||0) + (Number(tr.month.tx)||0)));
+                }
+                var hist = tr.history || [];
+                if (hist.length > 0) {
+                    var hhtml = '';
+                    for (var i = 0; i < hist.length; i++) {
+                        var r = hist[i];
+                        hhtml += '<tr><td>' + r.month + '</td><td>' + fmtBytes(r.rx) + '</td><td>' + fmtBytes(r.tx) + '</td><td><strong>' + fmtBytes((Number(r.rx)||0)+(Number(r.tx)||0)) + '</strong></td></tr>';
+                    }
+                    $('#tr-history-body').html(hhtml);
+                } else {
+                    $('#tr-history-body').html('<tr><td colspan="4" style="color:#94a3b8;">No history recorded yet.</td></tr>');
+                }
+
+                // 3. Services
+                var svcs = data.services || {};
+                var svcDetails = data.service_details || {};
+                $('#svc-mihome-badge').text(svcs.mihome ? 'Active' : 'Stopped').attr('class', 'cp-badge ' + (svcs.mihome ? 'cp-badge-ok' : 'cp-badge-warn'));
+                renderServiceRows('svc-group-a', GROUP_A, svcs, svcDetails);
+                renderServiceRows('svc-group-b', GROUP_B, svcs, svcDetails);
+
+                // 4. Extra Tools
+                var tools = data.tools || {};
+                $('#dns-buttons button').removeClass('active');
+                $('#dns-buttons button[data-dns="' + (tools.dns || 'isp') + '"]').addClass('active');
+
+                $('#wd-buttons button[data-wd]').removeClass('active');
+                $('#wd-buttons button[data-wd="' + (tools.watchdog || 'off') + '"]').addClass('active');
+                $('#btn-wd-clear').toggle(tools.watchdog_halted == 1);
+                $('#wd-log').text(tools.watchdog_log ? ('Last event: ' + tools.watchdog_log) : '');
+
+                var gs = tools.gsheet || {};
+                $('#chk-gsheet').prop('checked', gs.enabled == 1);
+                $('#btn-tr-save').toggle(gs.enabled != 1);
+                $('#gs-status').text(gs.enabled == 1 ? 'Enabled' : 'Disabled')
+                    .attr('class', 'cp-badge ' + (gs.enabled == 1 ? 'cp-badge-ok' : 'cp-badge-off'));
+                $('#gs-queue').text('Queued in RAM: ' + (gs.queue || 0) + ' samples');
+                if (!$('#gs-url').is(':focus') && gs.url) $('#gs-url').val(gs.url);
+                $('#gs-log').text(gs.log ? ('Last sync: ' + gs.log) : '');
+
+                $('#wifi-cc-buttons button').removeClass('active');
+                $('#wifi-cc-buttons button[data-cc="' + (tools.wifi_country || 'CN') + '"]').addClass('active');
+
+                var feats = data.features || {};
+                $('.chk-feat').each(function() {
+                    var k = $(this).data('key');
+                    $(this).prop('checked', feats[k] == 1);
+                });
+
+                if (!silent) toast('Status refreshed');
             }
 
-            // 3. Services
-            var svcs = data.services || {};
-            $('#svc-mihome-badge').text(svcs.mihome ? 'Active' : 'Stopped').attr('class', 'cp-badge ' + (svcs.mihome ? 'cp-badge-ok' : 'cp-badge-warn'));
-            renderServiceRows('svc-group-a', GROUP_A, svcs);
-            renderServiceRows('svc-group-b', GROUP_B, svcs);
-
-            // 4. Extra Tools
-            var tools = data.tools || {};
-            $('#dns-buttons button').removeClass('active');
-            $('#dns-buttons button[data-dns="' + (tools.dns || 'isp') + '"]').addClass('active');
-
-            $('#wd-buttons button[data-wd]').removeClass('active');
-            $('#wd-buttons button[data-wd="' + (tools.watchdog || 'off') + '"]').addClass('active');
-            $('#btn-wd-clear').toggle(tools.watchdog_halted == 1);
-            $('#wd-log').text(tools.watchdog_log ? ('Last event: ' + tools.watchdog_log) : '');
-
-            var gs = tools.gsheet || {};
-            $('#chk-gsheet').prop('checked', gs.enabled == 1);
-            $('#btn-tr-save').toggle(gs.enabled != 1);
-            $('#gs-status').text(gs.enabled == 1 ? 'Enabled' : 'Disabled')
-                .attr('class', 'cp-badge ' + (gs.enabled == 1 ? 'cp-badge-ok' : 'cp-badge-off'));
-            $('#gs-queue').text('Queued in RAM: ' + (gs.queue || 0) + ' samples');
-            if (!$('#gs-url').is(':focus') && gs.url) $('#gs-url').val(gs.url);
-            $('#gs-log').text(gs.log ? ('Last sync: ' + gs.log) : '');
-
-            $('#wifi-cc-buttons button').removeClass('active');
-            $('#wifi-cc-buttons button[data-cc="' + (tools.wifi_country || 'CN') + '"]').addClass('active');
-
-            var feats = data.features || {};
-            $('.chk-feat').each(function() {
-                var k = $(this).data('key');
-                $(this).prop('checked', feats[k] == 1);
-            });
-
-
+            if (statusPending) {
+                var nextManual = statusPendingManual;
+                statusPending = false;
+                statusPendingManual = false;
+                refreshStatus(!nextManual);
+            } else {
+                scheduleNextPoll();
+            }
         });
     }
 
@@ -679,6 +804,7 @@ local ver = require("xiaoqiang.XQVersion").webVersion
         apiCall({ action: 'apply_recommended' }, function(err, res) {
             toast((!err && res && res.ok) ? 'Profile applied. Verify Xiaomi Home over mobile data.' : ((res && res.err) || 'Failed to apply profile'), !!(err || !res || !res.ok));
             refreshStatus(true);
+            scheduleSlowDaemonRecheck();
         });
     });
 
@@ -687,6 +813,7 @@ local ver = require("xiaoqiang.XQVersion").webVersion
         apiCall({ action: 'restore_services' }, function(err, res) {
             toast((!err && res && res.ok) ? 'Service settings restored' : ((res && res.err) || 'Restore failed. Retry from the panel or SSH.'), !!(err || !res || !res.ok));
             refreshStatus(true);
+            scheduleSlowDaemonRecheck();
         });
     });
 
@@ -700,6 +827,7 @@ local ver = require("xiaoqiang.XQVersion").webVersion
         apiCall({ action: 'toggle_service', name: key, mode: mode }, function(err, res) {
             toast((!err && res && res.ok) ? ('Service ' + key + ' turned ' + mode.toUpperCase()) : ((res && res.err) || 'Toggle failed'), !!(err || !res || !res.ok));
             refreshStatus(true);
+            scheduleSlowDaemonRecheck();
         });
     });
 
@@ -885,12 +1013,80 @@ local ver = require("xiaoqiang.XQVersion").webVersion
         triggerWol(mac);
     });
 
+    var healthLoading = false;
+    function fmtKb(kb) {
+        if (kb === null || kb === undefined) return 'Không có dữ liệu';
+        return (Number(kb) / 1024).toFixed(1) + ' MB (' + kb + ' kB)';
+    }
+
+    function loadRouterHealth() {
+        if (healthLoading) return;
+        healthLoading = true;
+        $('#health-status-msg').text('Đang tải...');
+        apiCall({ action: 'router_health' }, function(err, res) {
+            healthLoading = false;
+            if (err || !res || !res.ok) {
+                $('#health-status-msg').text('Không tải được dữ liệu sức khỏe router.');
+                return;
+            }
+            $('#health-status-msg').text('Cập nhật: ' + fmtClock(new Date()));
+            $('#health-mem-avail').text(fmtKb(res.mem_available_kb));
+            $('#health-mem-src').text(res.mem_available_estimated ? ('Ước tính từ ' + (res.mem_available_source || 'MemFree+Buffers+Cached')) : (res.mem_available_source || ''));
+            $('#health-sunreclaim').text(fmtKb(res.sunreclaim_kb));
+            if (res.conntrack_count !== null && res.conntrack_count !== undefined && res.conntrack_max !== null && res.conntrack_max !== undefined) {
+                $('#health-conntrack').text(res.conntrack_count + ' / ' + res.conntrack_max);
+            } else {
+                $('#health-conntrack').text('Không có dữ liệu');
+            }
+            var ct = res.cron_traffic || {};
+            if (ct.status === 'ok') {
+                $('#health-cron').text('OK');
+                $('#health-cron-sub').text(ct.age_sec != null ? ('Cách đây ' + ct.age_sec + 's') : '');
+            } else if (ct.status === 'just_booted') {
+                $('#health-cron').text('Vừa khởi động');
+                $('#health-cron-sub').text('Chờ chu kỳ cron đầu tiên');
+            } else if (ct.status === 'delayed') {
+                $('#health-cron').text('Trễ (> 2 chu kỳ)');
+                $('#health-cron-sub').text(ct.age_sec != null ? ('Cách đây ' + ct.age_sec + 's') : 'Chưa có mốc thu thập');
+            } else {
+                $('#health-cron').text('Không có dữ liệu');
+                $('#health-cron-sub').text('');
+            }
+            var procs = Array.isArray(res.top_processes) ? res.top_processes : [];
+            var tbody = $('#health-proc-body').empty();
+            if (!procs.length) {
+                tbody.append($('<tr>').append($('<td>').attr('colspan', 3).text('Không có dữ liệu')));
+            } else {
+                procs.forEach(function(p) {
+                    tbody.append($('<tr>').append(
+                        $('<td>').text(p.name || 'Không có dữ liệu'),
+                        $('<td>').text(p.pid != null ? p.pid : 'Không có dữ liệu'),
+                        $('<td>').text(fmtKb(p.rss_kb))
+                    ));
+                });
+            }
+        });
+    }
+
+    $('#router-health-box').on('toggle', function() {
+        if (this.open) loadRouterHealth();
+    });
+    $('#btn-health-refresh').on('click', loadRouterHealth);
+
+    document.addEventListener('visibilitychange', function() {
+        if (document.hidden || document.visibilityState === 'hidden') {
+            clearTimeout(pollTimer);
+            pollTimer = null;
+        } else {
+            refreshStatus(true);
+        }
+    });
+
     refreshStatus(true);
     refreshDevices();
     refreshStockNames();
-    setInterval(refreshDevices, 12000);
-    setInterval(refreshStockNames, 60000);
-    pollTimer = setInterval(function() { refreshStatus(true); }, 6000);
+    setInterval(function() { if (!document.hidden && document.visibilityState !== 'hidden') refreshDevices(); }, 12000);
+    setInterval(function() { if (!document.hidden && document.visibilityState !== 'hidden') refreshStockNames(); }, 60000);
 })();
 </script>
 </body>
