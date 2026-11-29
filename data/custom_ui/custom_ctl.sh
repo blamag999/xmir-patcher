@@ -523,10 +523,21 @@ do_watchdog_tick() {
 				retry_rc=$?
 			fi
 			sleep 5
-			if [ "$retry_rc" -eq 0 ] && wd_wan_is_up && wd_probe_internet; then
-				echo "$(date '+%Y-%m-%d %H:%M:%S') Retry WAN up succeeded (Internet restored)" > "$WD_LOG_FILE"
-				echo "$(date +%s)" > "$WD_COOL_FILE"
-				echo "0" > "$WD_FAIL_FILE"
+			if [ "$retry_rc" -eq 0 ] && wd_wan_is_up; then
+				local r_probe=0
+				wd_probe_internet || r_probe=$?
+				if [ "$r_probe" -eq 0 ]; then
+					echo "$(date '+%Y-%m-%d %H:%M:%S') Retry WAN up succeeded (Internet restored)" > "$WD_LOG_FILE"
+					echo "$(date +%s)" > "$WD_COOL_FILE"
+					echo "0" > "$WD_FAIL_FILE"
+				elif [ "$r_probe" -eq 2 ]; then
+					echo "$(date '+%Y-%m-%d %H:%M:%S') Retry WAN up succeeded (HTTPS probe inconclusive — check TLS/clock)" > "$WD_LOG_FILE"
+					echo "$(date +%s)" > "$WD_COOL_FILE"
+					echo "0" > "$WD_FAIL_FILE"
+				else
+					echo "1" > "$WD_HALT_FILE"
+					echo "$(date '+%Y-%m-%d %H:%M:%S') HALTED: WAN up after retry but Internet still unreachable — manual check & Clear Error required" > "$WD_LOG_FILE"
+				fi
 			else
 				echo "1" > "$WD_HALT_FILE"
 				echo "$(date '+%Y-%m-%d %H:%M:%S') HALTED: Final WAN up retry failed — manual check & Clear Error required" > "$WD_LOG_FILE"
@@ -619,8 +630,12 @@ do_watchdog_tick() {
 
 	echo "$now_ts" > "$WD_COOL_FILE"
 	echo "0" > "$WD_FAIL_FILE"
-	if wd_probe_internet; then
+	local post_probe=0
+	wd_probe_internet || post_probe=$?
+	if [ "$post_probe" -eq 0 ]; then
 		echo "$(date '+%Y-%m-%d %H:%M:%S') WAN reconnected & Internet verified OK" > "$WD_LOG_FILE"
+	elif [ "$post_probe" -eq 2 ]; then
+		echo "$(date '+%Y-%m-%d %H:%M:%S') WAN reconnected (HTTPS probe inconclusive — cooldown 60m)" > "$WD_LOG_FILE"
 	else
 		echo "$(date '+%Y-%m-%d %H:%M:%S') WAN up but Internet still unreachable (cooldown 60m)" > "$WD_LOG_FILE"
 	fi

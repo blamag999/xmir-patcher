@@ -118,6 +118,17 @@ sample_hw_metrics() {
 #   1:sid | 2:boot_id | 3:day | 4:ts | 5:rx | 6:tx | 7:cpu | 8:ram | 9:temp | 10:uptime | 11:clients | 12:wan_ip | 13:iface | 14:compacted | 15:gen
 COLLECTOR_GEN=3
 
+epoch_to_day() {
+	local ts="$1" out=""
+	out=$(date -d "@$ts" +%Y-%m-%d 2>/dev/null) ||
+	out=$(date -D %s -d "$ts" +%Y-%m-%d 2>/dev/null) ||
+	out=$(lua -e "print(os.date('%Y-%m-%d', tonumber(arg[1])))" "$ts" 2>/dev/null) || return 1
+	case "$out" in
+		[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]) printf '%s\n' "$out" ;;
+		*) return 1 ;;
+	esac
+}
+
 # Normalize older on-disk queue layouts under the queue lock. Preserve the
 # original file on malformed rows or conversion errors.
 normalize_queue_locked() {
@@ -134,7 +145,7 @@ EOF
 			case "$(printf '%s\n' "$row" | awk -F'|' '{print NF}')" in
 				11)
 					case "$f2" in ''|*[!0-9]*) exit 1 ;; esac
-					day=$(date -d "@$f2" +%Y-%m-%d 2>/dev/null) || exit 1
+					day=$(epoch_to_day "$f2") || exit 1
 					printf '%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|0|0\n' \
 						"$id" "${id%%_*}" "$day" "$f2" "$f4" "$f5" "$f6" "$f7" "$f8" "$f9" "$f10" "$f11" "$f3" || exit 1
 					;;
