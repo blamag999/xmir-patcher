@@ -114,7 +114,11 @@ sample_hw_metrics() {
 	printf '%s|%s|%s|%s|%s|%s' "${cpu_est:-0}" "${ram_pct:-0}" "${temp_c:-0}" "${uptime_s:-0}" "${clients:-0}" "${wan_ip:-N/A}"
 }
 
-# Compact ONLY unsent rows in QUEUE_FILE (never touching INFLIGHT_FILE) by day when > 576 rows
+# Row format (15 fields):
+#   1:sid | 2:boot_id | 3:day | 4:ts | 5:rx | 6:tx | 7:cpu | 8:ram | 9:temp | 10:uptime | 11:clients | 12:wan_ip | 13:iface | 14:compacted | 15:gen
+COLLECTOR_GEN=3
+
+# Compact ONLY unsent rows in QUEUE_FILE (never touching INFLIGHT_FILE) by day+gen when > 576 rows
 compact_queue_locked() {
 	[ -f "$QUEUE_FILE" ] || return 0
 	local qlen=$(wc -l < "$QUEUE_FILE" 2>/dev/null || echo 0)
@@ -125,23 +129,27 @@ compact_queue_locked() {
 	head -n "$excess" "$QUEUE_FILE" > "${QUEUE_FILE}.old"
 	tail -n "$keep" "$QUEUE_FILE" > "${QUEUE_FILE}.new"
 
-	# Group excess rows by day (col 3 = day), summing rx (col 5) and tx (col 6), setting compacted=1 (col 13)
-	awk -F'|' '
+	awk -F'|' -v def_gen="$COLLECTOR_GEN" '
 	BEGIN { OFS="|" }
-	NF >= 12 {
-		d = $3;
-		rx[d] += $5;
-		tx[d] += $6;
-		last_bid[d] = $2;
-		last_ts[d] = $4;
-		last_if[d] = $12;
-		last_hw[d] = $7 "|" $8 "|" $9 "|" $10 "|" $11;
+	NF >= 14 {
+		g = (NF >= 15 && $15 != "") ? $15 : 0;
+		k = $3 SUBSEP g;
+		day_of[k] = $3;
+		gen_of[k] = g;
+		rx[k] += $5;
+		tx[k] += $6;
+		last_bid[k] = $2;
+		last_ts[k] = $4;
+		last_hw[k] = $7 "|" $8 "|" $9 "|" $10 "|" $11 "|" $12;
+		last_if[k] = $13;
 	}
 	END {
-		for (d in rx) {
-			printf "cmp_%s_%s|%s|%s|%s|%.0f|%.0f|%s|%s|1\n", d, last_ts[d], last_bid[d], d, last_ts[d], rx[d], tx[d], last_hw[d], last_if[d];
+		for (k in rx) {
+			d = day_of[k];
+			g = gen_of[k];
+			printf "cmp_%s_g%s_%s|%s|%s|%s|%.0f|%.0f|%s|%s|1|%s\n", d, g, last_ts[k], last_bid[k], d, last_ts[k], rx[k], tx[k], last_hw[k], last_if[k], g;
 		}
-	}' "${QUEUE_FILE}.old" | sort -t'|' -k3,3 > "${QUEUE_FILE}.cmp"
+	}' "${QUEUE_FILE}.old" | sort -t'|' -k3,3 -k15,15n > "${QUEUE_FILE}.cmp"
 
 	cat "${QUEUE_FILE}.cmp" "${QUEUE_FILE}.new" > "${QUEUE_FILE}.tmp" &&
 		mv -f "${QUEUE_FILE}.tmp" "$QUEUE_FILE"
@@ -154,9 +162,9 @@ queue_gsheet_sample() {
 	local bid=$(get_boot_id)
 	local sid="${bid}_${now_ts}"
 	local hw=$(sample_hw_metrics)
-	# Format: sid|boot_id|day|ts|rx|tx|cpu|ram|temp|uptime|clients|wan_ip|iface|compacted
+	# 15 fields: sid|boot_id|day|ts|rx|tx|cpu|ram|temp|uptime|clients|wan_ip|iface|compacted|gen
 	acquire_q_lock || return 1
-	printf '%s|%s|%s|%s|%s|%s|%s|%s|0\n' "$sid" "$bid" "$day" "$now_ts" "$drx" "$dtx" "$hw" "$iface" >> "$QUEUE_FILE"
+	printf '%s|%s|%s|%s|%s|%s|%s|%s|0|%s\n' "$sid" "$bid" "$day" "$now_ts" "$drx" "$dtx" "$hw" "$iface" "$COLLECTOR_GEN" >> "$QUEUE_FILE"
 	compact_queue_locked
 	release_q_lock
 }
@@ -207,16 +215,16 @@ do_push_gsheet() {
 		return 1
 	fi
 
-	# Phase 2 (outside queue lock): build JSON payload from INFLIGHT_FILE and POST via HTTPS
+	# Phase 2 (outside queue lock): build JSON payload from INFLIGHT_FILE preserving original gen (legacy rows without col 15 get gen=0)
 	local payload_file="/tmp/xmir_gsheet_payload.json"
 	local sec_esc=$(printf '%s' "$secret" | sed -e 's/\\/\\\\/g' -e 's/"/\\"/g')
 	printf '{"secret":"%s","samples":[' "$sec_esc" > "$payload_file"
 	local first=1
-	while IFS='|' read -r sid bid day ts drx dtx cpu ram temp up cli wip iface cmp; do
+	while IFS='|' read -r sid bid day ts drx dtx cpu ram temp up cli wip iface cmp gen; do
 		[ -z "$sid" ] && continue
 		[ "$first" = "0" ] && printf ',' >> "$payload_file"
-		printf '{"id":"%s","boot_id":"%s","ts":%s,"iface":"%s","rx":%s,"tx":%s,"cpu":%s,"ram_pct":%s,"temp_c":"%s","uptime":%s,"clients":%s,"wan_ip":"%s","compacted":%s}' \
-			"$sid" "$bid" "${ts:-0}" "$iface" "${drx:-0}" "${dtx:-0}" "${cpu:-0}" "${ram:-0}" "${temp:-0}" "${up:-0}" "${cli:-0}" "${wip:-N/A}" "${cmp:-0}" >> "$payload_file"
+		printf '{"id":"%s","boot_id":"%s","ts":%s,"iface":"%s","rx":%s,"tx":%s,"cpu":%s,"ram_pct":%s,"temp_c":"%s","uptime":%s,"clients":%s,"wan_ip":"%s","compacted":%s,"gen":%s}' \
+			"$sid" "$bid" "${ts:-0}" "$iface" "${drx:-0}" "${dtx:-0}" "${cpu:-0}" "${ram:-0}" "${temp:-0}" "${up:-0}" "${cli:-0}" "${wip:-N/A}" "${cmp:-0}" "${gen:-0}" >> "$payload_file"
 		first=0
 	done < "$INFLIGHT_FILE"
 	printf ']}' >> "$payload_file"
@@ -225,30 +233,29 @@ do_push_gsheet() {
 	resp=$(curl -fsSL --connect-timeout 8 --max-time 25 -H "Content-Type: application/json" --data-binary @"$payload_file" "$url" 2>/dev/null)
 	rm -f "$payload_file"
 
-	# Phase 3 (under queue lock): remove ONLY IDs explicitly confirmed in acked_ids or late_ids
+	# Phase 3 (under queue lock): remove ONLY IDs explicitly confirmed in acked_ids, late_ids, or unverified_ids
 	if printf '%s' "$resp" | grep -q '"ok":true'; then
 		local ack_file="/tmp/xmir_gsheet_acked.ids"
 		local late_file="/tmp/xmir_gsheet_late.ids"
+		local unv_file="/tmp/xmir_gsheet_unv.ids"
 		printf '%s' "$resp" | sed -n 's/.*"acked_ids":\[\([^]]*\)\].*/\1/p' | tr ',' '\n' | tr -d '" ' | grep -v '^$' > "$ack_file"
 		printf '%s' "$resp" | sed -n 's/.*"late_ids":\[\([^]]*\)\].*/\1/p' | tr ',' '\n' | tr -d '" ' | grep -v '^$' > "$late_file"
+		printf '%s' "$resp" | sed -n 's/.*"unverified_ids":\[\([^]]*\)\].*/\1/p' | tr ',' '\n' | tr -d '" ' | grep -v '^$' > "$unv_file"
 		local ack_cnt=$(wc -l < "$ack_file" 2>/dev/null || echo 0)
 		local late_cnt=$(wc -l < "$late_file" 2>/dev/null || echo 0)
+		local unv_cnt=$(wc -l < "$unv_file" 2>/dev/null || echo 0)
 
-		cat "$ack_file" "$late_file" > "${ack_file}.all"
-		acquire_q_lock || { rm -f "$ack_file" "$late_file" "${ack_file}.all"; echo '{"ok":false,"err":"Queue lock busy"}'; return 1; }
+		cat "$ack_file" "$late_file" "$unv_file" > "${ack_file}.all"
+		acquire_q_lock || { rm -f "$ack_file" "$late_file" "$unv_file" "${ack_file}.all"; echo '{"ok":false,"err":"Queue lock busy"}'; return 1; }
 		if [ -s "${ack_file}.all" ]; then
 			awk -F'|' 'NR==FNR{seen[$1]=1; next} !($1 in seen){print}' "${ack_file}.all" "$INFLIGHT_FILE" > "${INFLIGHT_FILE}.tmp" &&
 				mv -f "${INFLIGHT_FILE}.tmp" "$INFLIGHT_FILE"
 		fi
 		release_q_lock
-		rm -f "$ack_file" "$late_file" "${ack_file}.all"
+		rm -f "$ack_file" "$late_file" "$unv_file" "${ack_file}.all"
 
-		if [ "${late_cnt:-0}" -gt 0 ]; then
-			echo "$(date '+%Y-%m-%d %H:%M:%S') OK (acked $ack_cnt, late/unapplied $late_cnt)" > "$GSHEET_LOG"
-		else
-			echo "$(date '+%Y-%m-%d %H:%M:%S') OK (acked $ack_cnt)" > "$GSHEET_LOG"
-		fi
-		printf '{"ok":true,"sent":%s,"late":%s}\n' "${ack_cnt:-0}" "${late_cnt:-0}"
+		echo "$(date '+%Y-%m-%d %H:%M:%S') OK (acked $ack_cnt, late $late_cnt, unverified $unv_cnt)" > "$GSHEET_LOG"
+		printf '{"ok":true,"sent":%s,"late":%s,"unverified":%s}\n' "${ack_cnt:-0}" "${late_cnt:-0}" "${unv_cnt:-0}"
 		return 0
 	else
 		echo "$(date '+%Y-%m-%d %H:%M:%S') Failed (in-flight batch preserved for retry)" > "$GSHEET_LOG"

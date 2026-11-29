@@ -597,7 +597,8 @@ local ver = require("xiaoqiang.XQVersion").webVersion
         apiCall({ action: 'test_gsheet' }, function(err, res) {
             if (!err && res && res.ok) {
                 var msg = 'Synced ' + (res.sent || 0) + ' sample(s)';
-                if (res.late > 0) msg += ' (' + res.late + ' late after prune cutoff)';
+                if (res.late > 0) msg += ' (' + res.late + ' late)';
+                if (res.unverified > 0) msg += ' (' + res.unverified + ' saved to UnverifiedSamples)';
                 toast(msg);
             } else {
                 toast((res && res.err) || 'Sync failed', true);
@@ -630,12 +631,14 @@ local ver = require("xiaoqiang.XQVersion").webVersion
             if (!err && res) {
                 var tags = {
                     resolved: '[RESOLVED]',
-                    filtered: '[FILTERED (0.0.0.0 / NXDOMAIN)]',
-                    error: '[DNS ERROR / TIMEOUT]'
+                    zero_ip: '[ZERO-IP (0.0.0.0 / ::)]',
+                    mixed: '[MIXED (ZERO-IP + RESOLVED)]',
+                    nxdomain: '[NXDOMAIN]',
+                    error: '[DNS ERROR / UNKNOWN]'
                 };
-                showDiagOut((tags[res.status] || '[UNKNOWN]') + '\n' + (res.out || res.err || 'No output'));
+                showDiagOut((tags[res.status] || '[DNS ERROR / UNKNOWN]') + '\n' + (res.out || res.err || 'No output'));
             } else {
-                showDiagOut('[DNS ERROR] Request error');
+                showDiagOut('[DNS ERROR / UNKNOWN] Request error');
             }
         });
     });

@@ -161,8 +161,11 @@ Mốc đối chiếu là tài liệu gốc ở commit `2329680` và ảnh firmwa
 ## 7. Hướng dẫn cài đặt Google Sheets + Apps Script HTML Dashboard (3 bước)
 
 1. Tạo một file **Google Sheets** trống mới → chọn menu **Extensions → Apps Script**.
-2. Dán nội dung [`google_dashboard/Code.gs`](google_dashboard/Code.gs) vào `Code.gs`, đặt 2 mã bí mật độc lập (`INGEST_TOKEN` và `VIEW_TOKEN`) trong **Project Settings → Script Properties** (hoặc sửa 2 hằng mặc định rồi chạy hàm `setupTokens()` một lần). Bấm dấu `+` bên mục Files → chọn **HTML** → đặt tên `Dashboard` → dán nội dung [`google_dashboard/Dashboard.html`](google_dashboard/Dashboard.html).
-   - *(Tùy chọn)* Vào mục **Triggers** (biểu tượng đồng hồ) → thêm trigger chạy hàm `pruneOldRawSamples` mỗi ngày lúc 03:00 để tự tổng hợp, dọn mẫu thô quá 7 ngày và cập nhật mốc `LAST_PRUNED_DATE`.
+2. Dán nội dung [`google_dashboard/Code.gs`](google_dashboard/Code.gs) vào `Code.gs`. Bấm dấu `+` bên mục Files → chọn **HTML** → đặt tên `Dashboard` → dán nội dung [`google_dashboard/Dashboard.html`](google_dashboard/Dashboard.html).
+   - Vào **Project Settings (biểu tượng bánh răng) → Script Properties**, thêm **2 thuộc tính bắt buộc, khác nhau, dài ≥ 8 ký tự và không bắt đầu bằng `CHANGE_ME`** *(cơ chế fail-closed sẽ từ chối cả `GET` và `POST` nếu chưa đặt đúng)*:
+     - `INGEST_TOKEN`: mã bí mật dùng riêng cho router gửi số liệu.
+     - `VIEW_TOKEN`: mã bí mật dùng riêng để mở trang Dashboard.
+   - *(Tùy chọn)* Vào mục **Triggers** (biểu tượng đồng hồ) → thêm trigger chạy hàm `pruneOldRawSamples` mỗi ngày lúc 03:00 để tự tổng hợp, chốt `LAST_PRUNED_DATE` trước rồi xóa theo dải dòng các mẫu thô quá 7 ngày.
 3. Bấm **Deploy → New deployment → Web app**:
    - **Execute as:** `Me`
    - **Who has access:** `Anyone`
@@ -177,4 +180,12 @@ Mốc đối chiếu là tài liệu gốc ở commit `2329680` và ảnh firmwa
 
 - **Sheets (`Code.gs` + `Dashboard.html`):** Lưu `INGEST_TOKEN`/`VIEW_TOKEN` độc lập trong Script Properties; tính lại tổng `DailySummary` từ `RawSamples` và `MonthlySummary` từ `DailySummary` trước khi trả `ok:true` + `acked_ids`/`late_ids`; quản lý mốc chốt liên tục `LAST_PRUNED_DATE`; Dashboard sắp xếp theo `ts`, chèn điểm `null` (`spanGaps: false`) khi khoảng cách `> 15 phút` hoặc đổi `boot_id`/giảm `uptime`, đếm riêng số lần reboot & khoảng thiếu mẫu.
 - **Router Queue (`traffic_stat.sh`):** Khóa tách pha (chụp lô vào `INFLIGHT_FILE` dưới khóa → gửi HTTPS ngoài khóa → xóa đúng `acked_ids`/`late_ids` dưới khóa); giữ nguyên lô `INFLIGHT_FILE` khi timeout/lỗi; chỉ gộp theo ngày các mẫu chưa gửi trong `QUEUE_FILE` khi vượt 576 dòng; bỏ fallback `br-lan`; chặn ghi `FLASH_DB` ở cả `Save` và `Reset` trong chế độ Cloud + tách nút **Clear Queue** riêng.
-- **Watchdog, Backup & DNS (`custom_ctl.sh`, `custom.lua`, `custom.htm`):** Xác minh đường đi qua `ip route get 1.1.1.1` khớp `l3_device` (không xác minh được thì chỉ theo dõi); chỉ gọi `up` nếu chính Watchdog đã hạ WAN; khóa trạng thái `halted` + nút **Clear Error** (không tự reconnect ngay); `mktemp` + loại `gsheet.conf` khỏi Backup; sao lưu & kiểm tra kết quả hoàn tác khi `dnsmasq` restart lỗi; nhãn DNS test trung lập (`[RESOLVED]` / `[FILTERED (0.0.0.0 / NXDOMAIN)]` / `[DNS ERROR / TIMEOUT]`).
+- **Watchdog, Backup & DNS (`custom_ctl.sh`, `custom.lua`, `custom.htm`):** Xác minh đường đi qua `ip route get 1.1.1.1` khớp `l3_device` (không xác minh được thì chỉ theo dõi); chỉ gọi `up` nếu chính Watchdog đã hạ WAN; khóa trạng thái `halted` + nút **Clear Error** (không tự reconnect ngay); `mktemp` + loại `gsheet.conf` khỏi Backup; sao lưu & kiểm tra kết quả hoàn tác khi `dnsmasq` restart lỗi; nhãn DNS test trung lập.
+
+### 29/11/2026 — Hoàn thiện nâng cấp Schema v3 2 pha, Token Fail-Closed, Thế hệ mẫu (`gen=3`), Dọn mẫu an toàn & 5 nhãn DNS
+
+- **Token Fail-Closed (`Code.gs`):** Từ chối cả `doGet` và `doPost` nếu thiếu `INGEST_TOKEN` / `VIEW_TOKEN` trong Script Properties, còn tiền tố `CHANGE_ME`, ngắn hơn 8 ký tự hoặc hai token trùng nhau.
+- **Nâng cấp Schema v1 (12 cột) & v2 (15 cột) → v3 (16 cột) an toàn 2 pha (`MIGRATION_STATE`):** Tạo tab tạm, kiểm chứng số dòng / tập `sample_id` / tổng byte UP & DOWN, lưu `src_id`/`tmp_id`/`pending_baselines`/`pending_last_pruned`/`pending_verified_days` và phục hồi chính xác dù bị ngắt ở pha `copying`, giữa hai lệnh đổi tên hay trước khi xóa trạng thái.
+- **Phân loại ngày theo mốc 7 ngày toán học & Mã thế hệ mẫu (`gen=3`):** Chỉ tự tính lại từ mẫu thô cho ngày có đầu ngày `> migrationTs - 7×86400` và thỏa đồng thời `raw_rx >= daily_rx`, `raw_tx >= daily_tx`. Các ngày còn lại giữ `BASELINE_DAYS` + gắn cờ đối soát trên Dashboard; trên ngày baseline chỉ cộng mẫu mới mang `gen >= 3`, còn mẫu cũ chưa xác minh (kể cả đồng hồ chạy nhanh) được lưu lọc trùng vào tab `UnverifiedSamples` và trả `unverified_ids` sau khi `flush()`.
+- **Dọn mẫu re-entrant & Gộp hàng đợi 15 cột:** `pruneOldRawSamples()` chốt `LAST_PRUNED_DATE` sau `flush()` trước khi xóa các dải dòng từ dưới lên. Sửa `compact_queue_locked()` giữ đủ 15 cột TSV (`wan_ip`, `iface`, `compacted=1`, `gen`) và bỏ điểm `compacted=1` khỏi biểu đồ phần cứng trên Dashboard.
+- **Watchdog 2 IP tĩnh & 5 nhãn DNS:** Đối chiếu `ip route get` cho cả `1.1.1.1` và `94.140.14.14`; phân tích phần câu trả lời sau `Name:` với 5 nhãn trung lập (`RESOLVED`, `ZERO-IP`, `MIXED`, `NXDOMAIN`, `DNS ERROR / UNKNOWN`).

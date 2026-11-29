@@ -459,11 +459,11 @@ do_clear_watchdog_error() {
 }
 
 wd_probe_internet() {
+	# Static probe targets only (routes verified via ip route get)
 	if ping -c 1 -W 3 1.1.1.1 >/dev/null 2>&1 || ping -c 1 -W 3 94.140.14.14 >/dev/null 2>&1; then
 		return 0
 	fi
-	if curl -fsI --connect-timeout 4 --max-time 6 "https://1.1.1.1" >/dev/null 2>&1 ||
-	   curl -fsI --connect-timeout 4 --max-time 6 "https://captive.apple.com/hotspot-detect.html" >/dev/null 2>&1; then
+	if curl -fsI --connect-timeout 4 --max-time 6 "https://1.1.1.1" >/dev/null 2>&1; then
 		return 0
 	fi
 	return 1
@@ -478,12 +478,13 @@ wd_wan_is_up() {
 }
 
 wd_route_matches_wan() {
-	# Verify probe targets route through the confirmed WAN l3_device using ip route get
-	local wan_dev="" rdev=""
+	# Verify BOTH static probe targets (1.1.1.1 and 94.140.14.14) route through the confirmed WAN l3_device
+	local wan_dev="" rdev1="" rdev2=""
 	command -v ubus >/dev/null 2>&1 && wan_dev=$(ubus call network.interface.wan status 2>/dev/null | awk -F'"' '/"l3_device":/{print $4; exit}')
 	[ -n "$wan_dev" ] || return 1
-	rdev=$(ip route get 1.1.1.1 2>/dev/null | awk '{for(i=1;i<=NF;i++) if($i=="dev"){print $(i+1); exit}}')
-	[ "$rdev" = "$wan_dev" ]
+	rdev1=$(ip route get 1.1.1.1 2>/dev/null | awk '{for(i=1;i<=NF;i++) if($i=="dev"){print $(i+1); exit}}')
+	rdev2=$(ip route get 94.140.14.14 2>/dev/null | awk '{for(i=1;i<=NF;i++) if($i=="dev"){print $(i+1); exit}}')
+	[ "$rdev1" = "$wan_dev" ] && [ "$rdev2" = "$wan_dev" ]
 }
 
 do_watchdog_tick() {
@@ -668,16 +669,29 @@ do_diag() {
 			if command -v nslookup >/dev/null 2>&1; then
 				out=$(nslookup "$target" 127.0.0.1 2>&1)
 				rc=$?
-				out=$(printf '%s\n' "$out" | head -n 12)
-				if printf '%s' "$out" | grep -qiE 'timed out|no servers could be reached|connection refused|SERVFAIL'; then
-					printf '{"ok":false,"status":"error","out":"%s"}\n' "$(json_escape "$out")"
-				elif printf '%s' "$out" | grep -qiE '0\.0\.0\.0|NXDOMAIN|can'\''t find|::[[:space:]]*$'; then
-					printf '{"ok":true,"status":"filtered","out":"%s"}\n' "$(json_escape "$out")"
-				elif [ "$rc" -eq 0 ]; then
-					printf '{"ok":true,"status":"resolved","out":"%s"}\n' "$(json_escape "$out")"
-				else
-					printf '{"ok":false,"status":"error","out":"%s"}\n' "$(json_escape "$out")"
-				fi
+				out=$(printf '%s\n' "$out" | head -n 14)
+				local dns_st=$(printf '%s\n' "$out" | awk -v rc="$rc" '
+				BEGIN { in_ans=0; zero=0; real=0; nxd=0; err=0 }
+				tolower($0) ~ /timed out|no servers could be reached|connection refused|servfail/ { err=1 }
+				tolower($0) ~ /nxdomain|non-existent domain/ { nxd=1 }
+				/^Name:[[:space:]]/ { in_ans=1; next }
+				in_ans && /^Address([[:space:]]+[0-9]+)?:/ {
+					line=$0; sub(/^Address([[:space:]]+[0-9]+)?:[[:space:]]*/, "", line);
+					split(line, tok, /[[:space:]]+/); ip=tok[1];
+					if (ip == "0.0.0.0" || ip == "::" || ip == "0:0:0:0:0:0:0:0") zero++;
+					else if (ip != "") real++;
+				}
+				END {
+					if (err) print "error";
+					else if (nxd && zero == 0 && real == 0) print "nxdomain";
+					else if (zero > 0 && real == 0) print "zero_ip";
+					else if (zero > 0 && real > 0) print "mixed";
+					else if (real > 0 && rc == 0) print "resolved";
+					else print "error";
+				}')
+				local ok_flag="true"
+				[ "$dns_st" = "error" ] && ok_flag="false"
+				printf '{"ok":%s,"status":"%s","out":"%s"}\n' "$ok_flag" "$dns_st" "$(json_escape "$out")"
 			else
 				out=$(ping -c 1 -W 2 "$target" 2>&1 | head -n 4)
 				rc=$?

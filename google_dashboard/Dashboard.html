@@ -126,16 +126,20 @@
       }
 
       var dList = DATA.dailyList || [];
+      var approxDays = [];
+      for (var dIdx = 0; dIdx < dList.length; dIdx++) {
+        if (dList[dIdx].approximate || dList[dIdx].needs_review) approxDays.push(dList[dIdx].date);
+      }
       if (dList.length > 0) {
         var curD = dList[dList.length - 1];
-        document.getElementById('kpi-today').textContent = curD.total_gb.toFixed(2) + ' GB';
-        document.getElementById('kpi-today-sub').textContent = curD.date + ' · ↓ ' + curD.rx_gb.toFixed(2) + ' GB · ↑ ' + curD.tx_gb.toFixed(2) + ' GB';
+        document.getElementById('kpi-today').textContent = curD.total_gb.toFixed(2) + ' GB' + (curD.approximate ? ' *' : '');
+        document.getElementById('kpi-today-sub').textContent = curD.date + ' · ↓ ' + curD.rx_gb.toFixed(2) + ' GB · ↑ ' + curD.tx_gb.toFixed(2) + ' GB' + (curD.approximate ? ' (baseline)' : '');
       }
 
       new Chart(document.getElementById('chart-daily'), {
         type: 'bar',
         data: {
-          labels: dList.map(function(x) { return x.date.slice(5); }),
+          labels: dList.map(function(x) { return x.date.slice(5) + (x.approximate ? '*' : ''); }),
           datasets: [
             { label: 'Download (GB)', data: dList.map(function(x) { return x.rx_gb; }), backgroundColor: '#3b82f6' },
             { label: 'Upload (GB)',   data: dList.map(function(x) { return x.tx_gb; }), backgroundColor: '#10b981' }
@@ -156,8 +160,8 @@
         options: { responsive: true, scales: { x: { stacked: true }, y: { stacked: true } } }
       });
 
-      // Sort by sample timestamp and insert null breaks for gaps > 15 min or boot_id/uptime reboots
-      var trend = (DATA.rawTrend || []).slice().sort(function(a, b) { return a.ts - b.ts; });
+      // Exclude compacted=1 daily-rollup rows from hardware point-in-time trend; insert null breaks on >15m gaps or reboots
+      var trend = (DATA.rawTrend || []).filter(function(x) { return !x.compacted; }).sort(function(a, b) { return a.ts - b.ts; });
       var labels = [], cpuArr = [], ramArr = [], tempArr = [];
       var reboots = 0, gaps = 0;
       for (var j = 0; j < trend.length; j++) {
@@ -165,7 +169,7 @@
         if (j > 0) {
           var prev = trend[j - 1];
           var isReboot = (cur.boot_id && prev.boot_id && cur.boot_id !== prev.boot_id) || (cur.uptime < prev.uptime);
-          var isGap = (cur.ts - prev.ts) > 900; // > 15 minutes between sample timestamps
+          var isGap = (cur.ts - prev.ts) > 900;
           if (isReboot) reboots++;
           if (isGap) gaps++;
           if (isReboot || isGap) {
@@ -181,9 +185,13 @@
         tempArr.push(cur.temp);
       }
 
+      var unv = Number(DATA.unverifiedCount) || 0;
       var anomEl = document.getElementById('trend-anomalies');
-      anomEl.textContent = 'Reboots: ' + reboots + ' · Gaps (>15m): ' + gaps;
-      anomEl.className = 'badge ' + ((reboots > 0 || gaps > 0) ? 'warn' : 'on');
+      var anomTxt = 'Reboots: ' + reboots + ' · Gaps (>15m): ' + gaps;
+      if (approxDays.length > 0) anomTxt += ' · Baseline days (*): ' + approxDays.length;
+      if (unv > 0) anomTxt += ' · Unverified rows: ' + unv;
+      anomEl.textContent = anomTxt;
+      anomEl.className = 'badge ' + ((reboots > 0 || gaps > 0 || unv > 0) ? 'warn' : 'on');
 
       new Chart(document.getElementById('chart-hw'), {
         type: 'line',
