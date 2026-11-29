@@ -250,6 +250,13 @@ local ver = require("xiaoqiang.XQVersion").webVersion
                         </div>
                     </div>
 
+                    <details id="network-settings-box" style="margin-top:20px;">
+                        <summary>Cấu hình mạng đang áp dụng</summary>
+                        <button class="cp-btn cp-btn-sm" id="btn-network-settings-refresh" type="button">Refresh</button>
+                        <span class="cp-stat-sub" id="network-settings-state" role="status"></span>
+                        <div id="network-settings-content"></div>
+                    </details>
+
                     <!-- Google Sheets Cloud Sync -->
                     <div class="cp-sec-title" style="margin-top:20px;">Google Sheets Cloud Sync (Zero NAND Writes &middot; 30-Min Batch)</div>
                     <div class="cp-stat">
@@ -1063,6 +1070,38 @@ local ver = require("xiaoqiang.XQVersion").webVersion
         if (this.open) loadRouterHealth();
     });
     $('#btn-health-refresh').on('click', loadRouterHealth);
+
+    var networkSettingsLoading = false;
+    function loadNetworkSettings() {
+        if (networkSettingsLoading) return;
+        networkSettingsLoading = true;
+        var status = $('#network-settings-state');
+        status.text('Đang tải…');
+        apiCall({ action: 'effective_network' }, function(err, res) {
+            networkSettingsLoading = false;
+            if (err || !res || !res.ok || !Array.isArray(res.sections)) {
+                status.text('Không thể cập nhật.');
+                return;
+            }
+            var content = $('#network-settings-content').empty();
+            res.sections.forEach(function(section) {
+                $('<h4>').addClass('cp-sec-title').text(section.title).appendTo(content);
+                var table = $('<table>').addClass('cp-table').appendTo(content);
+                var body = $('<tbody>').appendTo(table);
+                section.rows.forEach(function(row) {
+                    var tr = $('<tr>').appendTo(body);
+                    $('<th>').attr('scope', 'row').text(row.label).appendTo(tr);
+                    $('<td>').text(row.value || 'Không có dữ liệu').appendTo(tr);
+                });
+            });
+            status.text('Cập nhật ' + new Date().toLocaleTimeString());
+        });
+    }
+
+    $('#network-settings-box').on('toggle', function() {
+        if (this.open) loadNetworkSettings();
+    });
+    $('#btn-network-settings-refresh').on('click', loadNetworkSettings);
 
     document.addEventListener('visibilitychange', function() {
         if (document.hidden || document.visibilityState === 'hidden') {
