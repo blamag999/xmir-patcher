@@ -84,6 +84,46 @@ function getJsonProp_(props, key, fallback) {
   }
 }
 
+// One row per day keeps migration data outside the Script Properties value limit.
+const MIGRATION_METADATA_HEADER = ['day', 'rx_bytes', 'tx_bytes', 'approximate', 'needs_review', 'recompute'];
+
+function ensureRowCapacity_(sheet, rows) {
+  const available = sheet.getMaxRows();
+  if (rows > available) sheet.insertRowsAfter(available, rows - available);
+}
+
+function appendRows_(sheet, rows, columns) {
+  if (!rows.length) return;
+  const last = sheet.getLastRow();
+  ensureRowCapacity_(sheet, last + rows.length);
+  sheet.getRange(last + 1, 1, rows.length, columns).setValues(rows);
+}
+
+function readMigrationMetadata_(ss, id) {
+  const sheet = findSheetById_(ss, Number(id));
+  if (!sheet || !arraysEqual_(sheet.getRange(1, 1, 1, 6).getValues()[0], MIGRATION_METADATA_HEADER)) {
+    throw new Error('migration_metadata_missing_or_invalid');
+  }
+  const baselines = {};
+  const verifiedDays = {};
+  const last = sheet.getLastRow();
+  if (last > 1) {
+    for (const [day, rx, tx, approximate, needsReview, recompute] of sheet.getRange(2, 1, last - 1, 6).getValues()) {
+      if (recompute === true) {
+        verifiedDays[day] = true;
+      } else {
+        baselines[day] = { rx, tx, approximate, needs_review: needsReview };
+      }
+    }
+  }
+  return { baselines, verifiedDays };
+}
+
+function loadBaselines_(ss, props) {
+  const id = props.getProperty('BASELINE_SHEET_ID');
+  return id ? readMigrationMetadata_(ss, id).baselines : getJsonProp_(props, 'BASELINE_DAYS', {});
+}
+
 /**
  * Ensures all tabs exist and completes/initiates 2-phase schema migration (v1 12-col or v2 15-col -> v3 16-col).
  * Always called inside LockService.getScriptLock().
@@ -116,9 +156,9 @@ function ensureAndMigrateSheets_() {
       completeMigrationSwap_(ss, props, migState);
     } else {
       // Interrupted during 'copying': only delete the exact tmp sheet belonging to this attempt
-      const staleTmp = findSheetById_(ss, migState.tmp_id);
-      if (staleTmp && staleTmp.getName() !== RAW_SHEET) {
-        ss.deleteSheet(staleTmp);
+      for (const id of [migState.tmp_id, migState.metadata_id]) {
+        const staleTmp = findSheetById_(ss, id);
+        if (staleTmp && staleTmp.getName() !== RAW_SHEET) ss.deleteSheet(staleTmp);
       }
       props.deleteProperty('MIGRATION_STATE');
     }
@@ -163,7 +203,6 @@ function ensureAndMigrateSheets_() {
     tmp_id: tmpSheet.getSheetId(),
     backup_name: backupName,
     migration_ts: migrationTs,
-    pending_baselines: {},
     pending_last_pruned: props.getProperty('LAST_PRUNED_DATE') || ''
   };
   props.setProperty('MIGRATION_STATE', JSON.stringify(stateObj));
@@ -228,6 +267,7 @@ function ensureAndMigrateSheets_() {
   }
 
   if (convertedRows.length > 0) {
+    ensureRowCapacity_(tmpSheet, convertedRows.length + 1);
     tmpSheet.getRange(2, 1, convertedRows.length, 16).setValues(convertedRows);
   }
   SpreadsheetApp.flush();
@@ -246,36 +286,38 @@ function ensureAndMigrateSheets_() {
       vRx += Number(vData[i][6]) || 0;
       vTx += Number(vData[i][7]) || 0;
     }
-    if (vIds.size !== srcIds.size || vRx !== srcRxSum || vTx !== srcTxSum) {
+    if (vIds.size !== srcIds.size || [...srcIds].some(id => !vIds.has(id)) || vRx !== srcRxSum || vTx !== srcTxSum) {
       throw new Error('migration_verify_failed: ID set or byte sum mismatch');
     }
   }
 
   // Classify existing DailySummary days using the mathematical 7-day prune cutoff
   const pruneCutoffEpoch = migrationTs - (RAW_RETENTION_DAYS * 86400);
-  const existingBaselines = getJsonProp_(props, 'BASELINE_DAYS', {});
+  const existingBaselines = loadBaselines_(ss, props);
   const pendingBaselines = Object.assign({}, existingBaselines);
   let contiguousPruned = stateObj.pending_last_pruned;
 
   const dLast = daily.getLastRow();
   const dailyRows = dLast > 1 ? daily.getRange(2, 1, dLast - 1, 3).getValues() : [];
-  dailyRows.sort(function(a, b) { return String(a[0]).localeCompare(String(b[0])); });
+  const dailyByDay = new Map(dailyRows.filter(row => row[0]).map(row => [String(row[0]), row]));
+  const allDays = new Set([...dailyByDay.keys(), ...Object.keys(rawDayTotals)]);
 
   let stillContiguous = true;
-  for (let i = 0; i < dailyRows.length; i++) {
-    const dKey = String(dailyRows[i][0] || '');
-    if (!dKey) continue;
-    const dRx = Math.max(0, Number(dailyRows[i][1]) || 0);
-    const dTx = Math.max(0, Number(dailyRows[i][2]) || 0);
+  for (const dKey of [...allDays].sort()) {
+    if (contiguousPruned && dKey <= contiguousPruned) continue;
+    const summary = dailyByDay.get(dKey);
     const rTot = rawDayTotals[dKey] || null;
     const dayStart = getDayStartEpoch_(dKey, tz);
     const strictlyAfterPruneCutoff = dayStart > pruneCutoffEpoch;
 
-    if (!rTot && !strictlyAfterPruneCutoff && stillContiguous) {
+    if (summary && !rTot && !strictlyAfterPruneCutoff && stillContiguous) {
       if (!contiguousPruned || dKey > contiguousPruned) contiguousPruned = dKey;
       continue;
     }
     stillContiguous = false;
+    if (!summary) continue; // Raw-only days must be summarized after the swap.
+    const dRx = Math.max(0, Number(summary[1]) || 0);
+    const dTx = Math.max(0, Number(summary[2]) || 0);
 
     // Only recompute from raw if strictly after v1's 7-day prune cutoff AND raw_rx >= daily_rx AND raw_tx >= daily_tx
     if (strictlyAfterPruneCutoff && rTot && rTot.rx >= dRx && rTot.tx >= dTx) {
@@ -304,12 +346,22 @@ function ensureAndMigrateSheets_() {
     }
   }
 
-  stateObj.phase = 'ready_to_swap';
-  stateObj.pending_baselines = pendingBaselines;
-  stateObj.pending_last_pruned = contiguousPruned;
-  stateObj.pending_verified_days = verifiedDays;
+  const metadata = ss.insertSheet('TrafficMigrationMetadata_' + migrationTs);
+  stateObj.metadata_id = metadata.getSheetId();
   props.setProperty('MIGRATION_STATE', JSON.stringify(stateObj));
+  const metadataRows = [MIGRATION_METADATA_HEADER];
+  for (const [day, baseline] of Object.entries(pendingBaselines)) {
+    metadataRows.push([day, baseline.rx, baseline.tx, !!baseline.approximate, !!baseline.needs_review, false]);
+  }
+  for (const day of Object.keys(verifiedDays)) metadataRows.push([day, 0, 0, false, false, true]);
+  ensureRowCapacity_(metadata, metadataRows.length);
+  metadata.getRange(1, 1, metadataRows.length, 1).setNumberFormat('@');
+  metadata.getRange(1, 1, metadataRows.length, 6).setValues(metadataRows);
   SpreadsheetApp.flush();
+
+  stateObj.phase = 'ready_to_swap';
+  stateObj.pending_last_pruned = contiguousPruned;
+  props.setProperty('MIGRATION_STATE', JSON.stringify(stateObj));
 
   completeMigrationSwap_(ss, props, stateObj, daily, monthly);
   raw = ss.getSheetByName(RAW_SHEET);
@@ -320,10 +372,15 @@ function completeMigrationSwap_(ss, props, migState, dailySheet, monthlySheet) {
   const srcSheet = findSheetById_(ss, migState.src_id);
   const tmpSheet = findSheetById_(ss, migState.tmp_id);
 
-  if (srcSheet && srcSheet.getName() === RAW_SHEET) {
+  if (!srcSheet || !tmpSheet) throw new Error('migration_swap_failed: source or target sheet missing');
+  const { baselines, verifiedDays } = migState.metadata_id
+    ? readMigrationMetadata_(ss, migState.metadata_id)
+    : { baselines: migState.pending_baselines || {}, verifiedDays: migState.pending_verified_days || {} };
+
+  if (srcSheet.getName() === RAW_SHEET) {
     srcSheet.setName(migState.backup_name);
   }
-  if (tmpSheet && tmpSheet.getName() !== RAW_SHEET) {
+  if (tmpSheet.getName() !== RAW_SHEET) {
     tmpSheet.setName(RAW_SHEET);
   }
   const raw = ss.getSheetByName(RAW_SHEET);
@@ -332,9 +389,12 @@ function completeMigrationSwap_(ss, props, migState, dailySheet, monthlySheet) {
   }
 
   // Idempotently activate pending configuration AND recompute verified unpruned days BEFORE clearing MIGRATION_STATE
-  const baselines = migState.pending_baselines || {};
   const lastPruned = migState.pending_last_pruned || '';
-  props.setProperty('BASELINE_DAYS', JSON.stringify(baselines));
+  if (migState.metadata_id) {
+    props.setProperty('BASELINE_SHEET_ID', String(migState.metadata_id));
+  } else {
+    props.setProperty('BASELINE_DAYS', JSON.stringify(baselines));
+  }
   if (lastPruned) {
     props.setProperty('LAST_PRUNED_DATE', lastPruned);
   }
@@ -342,7 +402,6 @@ function completeMigrationSwap_(ss, props, migState, dailySheet, monthlySheet) {
 
   const daily = dailySheet || ss.getSheetByName(DAILY_SHEET);
   const monthly = monthlySheet || ss.getSheetByName(MONTHLY_SHEET);
-  const verifiedDays = migState.pending_verified_days || {};
   if (daily && monthly && Object.keys(verifiedDays).length > 0) {
     recomputeSummaries_(raw, daily, monthly, verifiedDays, baselines, lastPruned);
   }
@@ -409,9 +468,7 @@ function recomputeSummaries_(raw, daily, monthly, affectedDaySet, baselines, las
       dAppend.push([d, rx, tx, rxgb, txgb, tot]);
     }
   }
-  if (dAppend.length > 0) {
-    daily.getRange(daily.getLastRow() + 1, 1, dAppend.length, 6).setValues(dAppend);
-  }
+  appendRows_(daily, dAppend, 6);
 
   // MonthlySummary derived strictly from DailySummary
   const monthTotals = {};
@@ -449,9 +506,7 @@ function recomputeSummaries_(raw, daily, monthly, affectedDaySet, baselines, las
       mAppend.push([m, rx, tx, rxgb, txgb, tot]);
     }
   }
-  if (mAppend.length > 0) {
-    monthly.getRange(monthly.getLastRow() + 1, 1, mAppend.length, 6).setValues(mAppend);
-  }
+  appendRows_(monthly, mAppend, 6);
 }
 
 function doPost(e) {
@@ -467,7 +522,7 @@ function doPost(e) {
       return jsonOut_({ ok: false, err: 'unauthorized' });
     }
 
-    const { raw, daily, monthly, unverified } = ensureAndMigrateSheets_();
+    const { ss, raw, daily, monthly, unverified } = ensureAndMigrateSheets_();
     const samples = Array.isArray(body.samples) ? body.samples : [];
     if (samples.length === 0) {
       return jsonOut_({ ok: true, added: 0, acked_ids: [], late_ids: [], unverified_ids: [] });
@@ -475,7 +530,7 @@ function doPost(e) {
 
     const props = PropertiesService.getScriptProperties();
     const lastPrunedDate = props.getProperty('LAST_PRUNED_DATE') || '';
-    const baselines = getJsonProp_(props, 'BASELINE_DAYS', {});
+    const baselines = loadBaselines_(ss, props);
     const tz = Session.getScriptTimeZone();
 
     const existingRawIds = new Set();
@@ -555,12 +610,8 @@ function doPost(e) {
       ]);
     }
 
-    if (newUnvRows.length > 0) {
-      unverified.getRange(unverified.getLastRow() + 1, 1, newUnvRows.length, 10).setValues(newUnvRows);
-    }
-    if (newRawRows.length > 0) {
-      raw.getRange(raw.getLastRow() + 1, 1, newRawRows.length, 16).setValues(newRawRows);
-    }
+    appendRows_(unverified, newUnvRows, 10);
+    appendRows_(raw, newRawRows, 16);
 
     recomputeSummaries_(raw, daily, monthly, affectedDays, baselines, lastPrunedDate);
     SpreadsheetApp.flush();
@@ -590,7 +641,7 @@ function pruneOldRawSamples() {
   const lock = LockService.getScriptLock();
   if (!lock.tryLock(20000)) return;
   try {
-    const { raw, daily, monthly } = ensureAndMigrateSheets_();
+    const { ss, raw, daily, monthly } = ensureAndMigrateSheets_();
     const rawLast = raw.getLastRow();
     if (rawLast <= 1) return;
 
@@ -598,7 +649,7 @@ function pruneOldRawSamples() {
     const tz = Session.getScriptTimeZone();
     const cutoffDate = Utilities.formatDate(new Date(Date.now() - RAW_RETENTION_DAYS * 86400 * 1000), tz, 'yyyy-MM-dd');
     let lastPrunedDate = props.getProperty('LAST_PRUNED_DATE') || '';
-    const baselines = getJsonProp_(props, 'BASELINE_DAYS', {});
+    const baselines = loadBaselines_(ss, props);
 
     const dayCol = raw.getRange(2, 5, rawLast - 1, 1).getValues();
     const toFinalize = {};
@@ -684,9 +735,9 @@ function doGet(e) {
 }
 
 function getDashboardData_() {
-  const { raw, daily, monthly, unverified } = ensureAndMigrateSheets_();
+  const { ss, raw, daily, monthly, unverified } = ensureAndMigrateSheets_();
   const props = PropertiesService.getScriptProperties();
-  const baselines = getJsonProp_(props, 'BASELINE_DAYS', {});
+  const baselines = loadBaselines_(ss, props);
   const nowSec = Math.floor(Date.now() / 1000);
 
   let latest = null;

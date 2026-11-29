@@ -118,11 +118,50 @@ sample_hw_metrics() {
 #   1:sid | 2:boot_id | 3:day | 4:ts | 5:rx | 6:tx | 7:cpu | 8:ram | 9:temp | 10:uptime | 11:clients | 12:wan_ip | 13:iface | 14:compacted | 15:gen
 COLLECTOR_GEN=3
 
+# Normalize older on-disk queue layouts under the queue lock. Preserve the
+# original file on malformed rows or conversion errors.
+normalize_queue_locked() {
+	local file="$1"
+	[ -s "$file" ] || return 0
+	if awk -F'|' 'NF != 15 { exit 1 }' "$file"; then
+		return 0
+	fi
+	if (
+		while IFS= read -r row || [ -n "$row" ]; do
+			IFS='|' read -r id f2 f3 f4 f5 f6 f7 f8 f9 f10 f11 f12 f13 f14 f15 extra <<EOF
+$row
+EOF
+			case "$(printf '%s\n' "$row" | awk -F'|' '{print NF}')" in
+				11)
+					case "$f2" in ''|*[!0-9]*) exit 1 ;; esac
+					day=$(date -d "@$f2" +%Y-%m-%d 2>/dev/null) || exit 1
+					printf '%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|0|0\n' \
+						"$id" "${id%%_*}" "$day" "$f2" "$f4" "$f5" "$f6" "$f7" "$f8" "$f9" "$f10" "$f11" "$f3" || exit 1
+					;;
+				13)
+					# A previous compactor omitted iface and put its flag in column 13.
+					case "$id:$f13" in cmp_*:1) ;; *) exit 1 ;; esac
+					printf '%s||1|0\n' "${row%|*}" || exit 1
+					;;
+				14) printf '%s|0\n' "$row" || exit 1 ;;
+				15) printf '%s\n' "$row" || exit 1 ;;
+				*) exit 1 ;;
+			esac
+		done < "$file"
+	) > "${file}.normalized" && mv -f "${file}.normalized" "$file"; then
+		return 0
+	fi
+	rm -f "${file}.normalized"
+	printf '%s\n' 'Cannot normalize legacy traffic queue; original retained' > "$GSHEET_LOG"
+	return 1
+}
+
 # Compact ONLY unsent rows in QUEUE_FILE (never touching INFLIGHT_FILE) by day+gen when > 576 rows
 compact_queue_locked() {
 	[ -f "$QUEUE_FILE" ] || return 0
 	local qlen=$(wc -l < "$QUEUE_FILE" 2>/dev/null || echo 0)
 	[ "${qlen:-0}" -le 576 ] && return 0
+	normalize_queue_locked "$QUEUE_FILE" || return 1
 
 	local keep=480
 	local excess=$((qlen - keep))
@@ -183,8 +222,14 @@ do_push_gsheet() {
 	fi
 	trap 'rmdir "$PUSH_LOCK" 2>/dev/null' EXIT
 
-	# Phase 1 (under queue lock): keep existing INFLIGHT_FILE untouched if present; else take up to 48 rows
+	# Phase 1 (under queue lock): normalize legacy layouts without changing IDs,
+	# then reuse the in-flight batch or take up to 48 queued rows.
 	acquire_q_lock || { echo '{"ok":false,"err":"Queue lock busy"}'; return 1; }
+	if ! normalize_queue_locked "$INFLIGHT_FILE"; then
+		release_q_lock
+		echo '{"ok":false,"err":"Cannot normalize legacy traffic queue; original retained"}'
+		return 1
+	fi
 	if [ ! -s "$INFLIGHT_FILE" ]; then
 		if [ ! -s "$QUEUE_FILE" ]; then
 			release_q_lock
@@ -195,6 +240,11 @@ do_push_gsheet() {
 				queue_gsheet_sample "$now_ts" "$day" "$iface" 0 0
 			fi
 			acquire_q_lock || { echo '{"ok":false,"err":"Queue lock busy"}'; return 1; }
+		fi
+		if ! normalize_queue_locked "$QUEUE_FILE"; then
+			release_q_lock
+			echo '{"ok":false,"err":"Cannot normalize legacy traffic queue; original retained"}'
+			return 1
 		fi
 		if [ -s "$QUEUE_FILE" ]; then
 			head -n 48 "$QUEUE_FILE" > "$INFLIGHT_FILE"

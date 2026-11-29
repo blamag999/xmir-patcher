@@ -463,10 +463,14 @@ wd_probe_internet() {
 	if ping -c 1 -W 3 1.1.1.1 >/dev/null 2>&1 || ping -c 1 -W 3 94.140.14.14 >/dev/null 2>&1; then
 		return 0
 	fi
-	if curl -fsI --connect-timeout 4 --max-time 6 "https://1.1.1.1" >/dev/null 2>&1; then
-		return 0
-	fi
-	return 1
+	# Any verified TLS/HTTP response proves reachability, regardless of HTTP status.
+	[ "$(date +%s)" -gt 1700000000 ] || return 2
+	curl -sI --connect-timeout 4 --max-time 6 "https://1.1.1.1" >/dev/null 2>&1
+	case "$?" in
+		0) return 0 ;;
+		7|28) return 1 ;; # Connection failed or timed out.
+		*) return 2 ;;   # TLS, CA, curl configuration or other inconclusive error.
+	esac
 }
 
 wd_wan_is_up() {
@@ -541,11 +545,19 @@ do_watchdog_tick() {
 	local route_ok=0
 	wd_route_matches_wan && route_ok=1
 
-	if wd_probe_internet; then
+	local probe_rc=0
+	wd_probe_internet || probe_rc=$?
+	if [ "$probe_rc" -eq 0 ]; then
 		if [ -f "$WD_FAIL_FILE" ] && [ "$(cat "$WD_FAIL_FILE" 2>/dev/null)" -ge 3 ] 2>/dev/null; then
 			echo "$(date '+%Y-%m-%d %H:%M:%S') Internet recovered" > "$WD_LOG_FILE"
 		fi
 		echo "0" > "$WD_FAIL_FILE"
+		return 0
+	fi
+
+	if [ "$probe_rc" -eq 2 ]; then
+		echo "0" > "$WD_FAIL_FILE"
+		echo "$(date '+%Y-%m-%d %H:%M:%S') [Monitor] HTTPS probe inconclusive (check TLS, clock or curl); reconnect skipped" > "$WD_LOG_FILE"
 		return 0
 	fi
 
