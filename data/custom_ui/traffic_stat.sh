@@ -595,7 +595,14 @@ do_json() {
 }
 
 case "$1" in
-	tick)        do_tick ;;
+	tick)
+		pause_helper=/etc/crontabs/patches/custom_ui/pause_firewall.sh
+		if [ -x "$pause_helper" ] &&
+		   { [ -e /tmp/xmir-device-pause.pending ] || [ -e /tmp/xmir-device-pause.applying ]; }; then
+			"$pause_helper" retry >/dev/null 2>&1
+		fi
+		do_tick
+		;;
 	save)        do_save ;;
 	reset)       do_reset ;;
 	clear_queue) do_clear_queue ;;

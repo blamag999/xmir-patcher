@@ -423,7 +423,10 @@ local ver = require("xiaoqiang.XQVersion").webVersion
             } else {
                 status.append(' ').append($('<span>').addClass('cp-badge cp-badge-off').text('Untrusted'));
             }
-            if (device.paused) status.append(' ').append($('<span>').addClass('cp-badge cp-badge-warn').text('Pause configured'));
+            if (device.paused) {
+                var pauseLabel = device.pause_pending ? 'Pause pending' : (device.pause_verified ? 'Pause applied' : 'Pause saved');
+                status.append(' ').append($('<span>').addClass('cp-badge cp-badge-warn').text(pauseLabel));
+            }
             var actions = $('<div>').addClass('cp-btn-group');
             function addButton(label, callback, disabled) {
                 actions.append($('<button>', { type: 'button' }).addClass('cp-btn cp-btn-sm')

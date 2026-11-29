@@ -212,12 +212,16 @@ local function inventory(http, sys, fs)
 	local admin = management_mac(http, sys)
 	local pause_status = admin and (sys.exec(PAUSE_SH .. " status") or ""):match("^([%w_]+)%s*$") or "session_unavailable"
 	local pause_available = pause_status == "ready"
+	local pause_pending = fs.stat("/tmp/xmir-device-pause.pending") or fs.stat("/tmp/xmir-device-pause.applying")
+	local pause_verified = not pause_pending and fs.stat("/tmp/xmir-device-pause.verified") ~= nil
 	local current, results, prefixes = lan_devices(sys), {}, {}
 	for mac in pairs(paused) do
 		if not current[mac] then current[mac] = { mac = mac, saved_only = true } end
 	end
 	for mac, device in pairs(current) do
 		device.paused = paused[mac] == true
+		device.pause_pending = device.paused and pause_pending ~= nil
+		device.pause_verified = device.paused and pause_verified
 		device.can_pause = pause_available and admin ~= mac
 		device.alias = aliases[mac]
 		device.trusted = trusted[mac] == true

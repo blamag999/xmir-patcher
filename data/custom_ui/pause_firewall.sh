@@ -4,6 +4,9 @@ DATA_DIR=/data/xmir_custom
 PAUSED_FILE="$DATA_DIR/paused_macs.conf"
 LOCK=/tmp/xmir-device-pause.flock
 STATUS_CACHE=/tmp/xmir-device-pause.status
+PENDING=/tmp/xmir-device-pause.pending
+APPLYING=/tmp/xmir-device-pause.applying
+VERIFIED=/tmp/xmir-device-pause.verified
 CHAIN=XMIR_DEV_PAUSE
 INCLUDE=firewall.xmir_device_pause
 INCLUDE_PATH=/etc/crontabs/patches/custom_ui/pause_firewall.sh
@@ -185,6 +188,37 @@ save_policy() {
 	{ mkdir -p "$DATA_DIR" && cp "$pending" "$PAUSED_FILE.tmp" && mv -f "$PAUSED_FILE.tmp" "$PAUSED_FILE"; }
 }
 
+mark_verified() {
+	if [ -s "$PAUSED_FILE" ]; then
+		: > "$VERIFIED"
+	else
+		rm -f "$VERIFIED"
+	fi
+}
+
+needs_reapply() {
+	[ -e "$PENDING" ] || [ -e "$APPLYING" ]
+}
+
+reapply_policy() {
+	# A new reload can still set PENDING while we hold the lock. Keep that
+	# request, and retain APPLYING if this process stops or fails.
+	if [ -e "$PENDING" ]; then mv -f "$PENDING" "$APPLYING" || return 1; fi
+	[ -e "$APPLYING" ] || return 0
+	rm -f "$VERIFIED"
+	if [ ! -s "$PAUSED_FILE" ]; then
+		rm -f "$APPLYING"
+		return
+	fi
+	if apply_policy "$PAUSED_FILE"; then
+		mark_verified && rm -f "$APPLYING"
+	else
+		clear_policy
+		logger -t xmir-pause 'Unable to reapply device pause; retry pending'
+		return 1
+	fi
+}
+
 update_policy() {
 	local mode="$1" mac="$2" administrator="$3"
 	valid_mac "$mac" || { error 'Invalid device MAC'; return 1; }
@@ -211,6 +245,8 @@ update_policy() {
 
 	if [ "$mode" = resume ] && [ -s "$pending" ] &&
 	   { ! router_mode || ! get_topology iptables || ! get_topology ip6tables; }; then
+		: > "$PENDING" || { error 'Cannot queue remaining pauses for reapply'; return 1; }
+		rm -f "$VERIFIED"
 		if clear_policy > "$work/apply.log" 2>&1 && save_policy "$pending"; then
 			printf '{"ok":true,"msg":"Device resumed. Other saved pauses will reapply when IPv4 and IPv6 forwarding return."}\n'
 			return 0
@@ -220,17 +256,21 @@ update_policy() {
 		return 1
 	fi
 
+	rm -f "$VERIFIED"
 	if apply_policy "$pending" > "$work/apply.log" 2>&1 &&
 	   { [ ! -s "$pending" ] || register_include > "$work/apply.log" 2>&1; }; then
 		if save_policy "$pending"; then
+			mark_verified
 			printf '{"ok":true}\n'
 			return 0
 		fi
 	fi
 	rm -f "$PAUSED_FILE.tmp"
 	if apply_policy "$PAUSED_FILE" > "$work/restore.log" 2>&1; then
+		mark_verified
 		error 'Pause change failed; previous policy restored'
 	else
+		: > "$PENDING"
 		if clear_policy > "$work/restore.log" 2>&1; then
 			error 'Pause change and rollback failed; runtime rules cleared, saved policy retained'
 		else
@@ -268,10 +308,18 @@ pause_status() {
 }
 
 main() {
-	local action="${1:-reload}" lan_devices wan_devices wait4 wait6 attempt=0
+	local action="${1:-reload}" lan_devices wan_devices wait4 wait6 attempt=0 max_attempts=5
 	umask 077
 	[ "$action" != status ] || { pause_status; return; }
-	if [ "$action" = reload ] && [ ! -s "$PAUSED_FILE" ]; then return 0; fi
+	case "$action" in
+		reload) : > "$PENDING" || { error 'Cannot queue firewall reload'; return 1; } ;;
+		retry|deferred) needs_reapply || return 0 ;;
+	esac
+	if [ "$action" = deferred ]; then
+		# Allow just one deferred worker per firewall. Cron remains a fallback.
+		exec 8>"$LOCK.worker" && flock -n 8 || return 0
+		max_attempts=25
+	fi
 	# A kernel-owned lock expires when the last process holding fd 9 exits.
 	if ! command -v flock >/dev/null || ! { exec 9>"$LOCK"; }; then
 		error 'Pause lock is unavailable'
@@ -279,10 +327,23 @@ main() {
 	fi
 	while ! flock -n 9 2>/dev/null; do
 		attempt=$((attempt + 1))
-		[ "$attempt" -lt 5 ] || { error 'Pause settings are busy'; return 1; }
+		if [ "$attempt" -ge "$max_attempts" ]; then
+			if [ "$action" = reload ]; then
+				(trap '' HUP; exec /bin/sh "$INCLUDE_PATH" deferred) </dev/null >/dev/null 2>&1 9>&- &
+				logger -t xmir-pause 'Firewall reload queued while device pause lock is busy'
+				return 0
+			fi
+			error 'Pause settings are busy'
+			return 1
+		fi
 		sleep 1
 	done
 	rm -f "$STATUS_CACHE"
+	case "$action" in
+		reload|retry|deferred)
+			if [ ! -s "$PAUSED_FILE" ]; then reapply_policy; return; fi
+			;;
+	esac
 	wait4=$(choose_wait iptables)
 	wait6=$(choose_wait ip6tables)
 	if [ -z "$wait4" ] || [ -z "$wait6" ]; then
@@ -295,15 +356,10 @@ main() {
 
 	case "$action" in
 		pause|resume) update_policy "$action" "$2" "$3" ;;
-		reload)
-			if ! apply_policy "$PAUSED_FILE"; then
-				clear_policy
-				logger -t xmir-pause 'Unable to reapply device pause to both address families'
-				return 1
-			fi
-			;;
+		reload|retry|deferred) reapply_policy ;;
 		uninstall)
-			clear_policy && unregister_include && rm -f "$PAUSED_FILE"
+			clear_policy && unregister_include &&
+				rm -f "$PAUSED_FILE" "$PENDING" "$APPLYING" "$VERIFIED"
 			;;
 		*) return 1 ;;
 	esac
