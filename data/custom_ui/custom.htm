@@ -262,6 +262,14 @@ local ver = require("xiaoqiang.XQVersion").webVersion
                     <div class="cp-stat-sub" style="margin-bottom:8px;">Public IP lookup queries <code>api.ipify.org</code>. Config Backup archive includes Wi-Fi/WAN credentials &mdash; store securely.</div>
                     <pre id="diag-output" style="background:#0f172a;color:#e2e8f0;padding:10px 12px;border-radius:6px;font-size:12px;margin:0;white-space:pre-wrap;display:none;"></pre>
 
+                    <div class="cp-sec-title" style="margin-top:20px;">Wi-Fi Channel Advisor</div>
+                    <div class="cp-btn-group">
+                        <select id="wifi-scan-radio" aria-label="Wi-Fi interface"></select>
+                        <button type="button" class="cp-btn cp-btn-sm" id="btn-wifi-scan" disabled>Scan Wi-Fi Channels</button>
+                    </div>
+                    <p class="cp-stat-sub">Scanning can briefly interrupt clients on the selected radio.</p>
+                    <p id="wifi-scan-result" class="cp-stat-sub" role="status"></p>
+
                     <div class="cp-sec-title" style="margin-top:20px;">LAN Devices <span id="device-new-count" class="cp-badge cp-badge-warn"></span></div>
                     <div class="cp-btn-group" style="margin-bottom:10px;">
                         <button type="button" class="cp-btn cp-btn-sm" id="btn-trust-current" disabled>Trust All Current</button>
@@ -810,6 +818,32 @@ local ver = require("xiaoqiang.XQVersion").webVersion
         apiCall({ action: 'toggle_feature', key: key, val: val }, function(err, res) {
             toast((!err && res && res.ok) ? ('Feature ' + key + ' updated (reload page to see menu changes)') : 'Update failed', !!(err || !res || !res.ok));
             refreshStatus(true);
+        });
+    });
+
+    apiCall({ action: 'wifi_radios' }, function(err, res) {
+        var radios = !err && res && Array.isArray(res.radios) ? res.radios : [];
+        radios.forEach(function(iface) {
+            $('#wifi-scan-radio').append($('<option>').val(iface).text(iface));
+        });
+        $('#btn-wifi-scan').prop('disabled', !radios.length);
+        if (!radios.length) $('#wifi-scan-result').text('No interfaces reported by iwinfo.');
+    });
+
+    $('#btn-wifi-scan').on('click', function() {
+        if (!window.confirm('Scan this radio? Wi-Fi clients may briefly lose connectivity.')) return;
+        var button = $(this).prop('disabled', true);
+        $('#wifi-scan-result').text('Scanning…');
+        apiCall({ action: 'wifi_scan', iface: $('#wifi-scan-radio').val() }, function(err, res) {
+            button.prop('disabled', false);
+            if (err || !res || !res.ok) {
+                $('#wifi-scan-result').text((res && res.err) || 'Wi-Fi scan request failed');
+                return;
+            }
+            var pick = res.recommendation;
+            $('#wifi-scan-result').text('Current channel ' + res.current + ' · Suggested channel ' + pick.channel +
+                (pick.dfs ? ' (DFS)' : '') + ' · ' + res.width + ' MHz estimate from ' + res.observations +
+                ' nearby networks' + (res.estimate ? ' · Limited width information' : ''));
         });
     });
 

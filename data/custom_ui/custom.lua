@@ -263,6 +263,142 @@ local function update_device_settings(http, sys, fs, action)
 	return result
 end
 
+local WIFI_SCAN_LOCK = "/tmp/xmir-wifi-scan.lock"
+
+local function wifi_radios(sys)
+	local radios, iface = {}, nil
+	for line in (sys.exec("iwinfo 2>/dev/null") or ""):gmatch("[^\r\n]+") do
+		iface = line:match("^([%w_.%-]+)%s+ESSID:") or iface
+		local mode = line:match("Mode:%s*(%S+)")
+		if mode then
+			if mode == "Master" and iface and iface:sub(1, 1) ~= "-" then radios[#radios + 1] = iface end
+			iface = nil
+		end
+	end
+	return radios
+end
+
+local function channel_width(text)
+	local width = tonumber(text:match("HT(%d+)") or text:match("HE(%d+)") or text:match("[Cc]hannel [Ww]idth:%s*(%d+)"))
+	if width == 20 or width == 40 or width == 80 or width == 160 then return width end
+end
+
+local function recommend_wifi(info, frequencies, scan)
+	local current = tonumber(info:match("Channel:%s*(%d+)"))
+	local band = tonumber(info:match("%((%d+%.%d+)%s+GHz%)"))
+	if not current or not band or band < 2 or band >= 6 or (band >= 3 and band < 5) then
+		return { ok = false, err = "Cannot identify the current Wi-Fi band and channel" }
+	end
+	local width = channel_width(info)
+	local allowed = {}
+	for line in frequencies:gmatch("[^\r\n]+") do
+		local ghz, ch = line:match("(%d+%.%d+)%s+GHz%s+%(Channel%s+(%d+)%)")
+		if ghz and math.floor(tonumber(ghz)) == math.floor(band) and not line:lower():find("restricted", 1, true) then
+			allowed[tonumber(ch)] = true
+		end
+	end
+
+	local networks, observation = {}, nil
+	for line in scan:gmatch("[^\r\n]+") do
+		if line:match("^%s*Cell%s+%d+") then
+			observation = {}
+			networks[#networks + 1] = observation
+		end
+		if observation then
+			observation.channel = observation.channel or tonumber(line:match("Channel:%s*(%d+)"))
+			observation.signal = observation.signal or tonumber(line:match("Signal:%s*(-%d+)%s*dBm"))
+			observation.width = channel_width(line) or observation.width
+		end
+	end
+
+	local function block(ch, mhz)
+		if mhz == 20 then return { ch } end
+		if band < 3 then return nil end -- no verified HT40 orientation
+		local anchor = ch >= 149 and 149 or (ch >= 100 and 100 or 36)
+		local count = mhz / 20
+		local start = anchor + math.floor((ch - anchor) / (4 * count)) * count * 4
+		local channels = {}
+		for i = 0, count - 1 do channels[#channels + 1] = start + i * 4 end
+		return channels
+	end
+
+	local estimate = not width or (band < 3 and width > 20)
+	local used_width = estimate and 20 or width
+	local scores, observations, incomplete = {}, 0, false
+	for _, net in ipairs(networks) do
+		if net.channel and net.signal and (net.channel <= 14) == (band < 3) then
+			observations = observations + 1
+			if not net.width then incomplete = true end
+		end
+	end
+	if #networks > 0 and observations == 0 then
+		return { ok = false, err = "Cannot interpret the channels and signal levels in the scan" }
+	end
+	local overlap = { [0] = 1, 0.8, 0.5, 0.25, 0.1 }
+	for ch in pairs(allowed) do
+		local channels = block(ch, used_width)
+		local valid, dfs = true, false
+		for _, c in ipairs(channels) do
+			if not allowed[c] then valid = false end
+			if c >= 52 and c <= 144 then dfs = true end
+		end
+		if valid then
+			local score = 0
+			for _, net in ipairs(networks) do
+				if net.channel and net.signal and (net.channel <= 14) == (band < 3) then
+					local weight = 0
+					if band < 3 then
+						local distance = math.abs(ch - net.channel)
+						if net.width == 40 then distance = math.max(0, distance - 2) end
+						weight = overlap[distance] or 0
+					else
+						local observed = block(net.channel, net.width or 20)
+						for _, c in ipairs(channels) do
+							for _, oc in ipairs(observed) do if c == oc then weight = weight + 1 end end
+						end
+					end
+					score = score + weight * 10 ^ ((net.signal + 100) / 10)
+				end
+			end
+			scores[#scores + 1] = { channel = ch, score = score, dfs = dfs }
+		end
+	end
+	table.sort(scores, function(a, b)
+		if a.dfs ~= b.dfs then return not a.dfs end
+		if a.score ~= b.score then return a.score < b.score end
+		if band < 3 then
+			local preferred = { [1] = true, [6] = true, [11] = true }
+			if preferred[a.channel] ~= preferred[b.channel] then return preferred[a.channel] == true end
+		end
+		return a.channel < b.channel
+	end)
+	if #scores == 0 then
+		return { ok = false, err = "No legal channel group could be verified for this radio" }
+	end
+	return { ok = true, current = current, width = used_width, estimate = estimate or incomplete,
+		observations = observations, recommendation = scores[1] }
+end
+
+local function scan_wifi(sys, fs, iface)
+	local selected = false
+	for _, radio in ipairs(wifi_radios(sys)) do
+		if radio == iface then selected = true; break end
+	end
+	if not selected then return { ok = false, err = "Select an available Wi-Fi interface" } end
+	if not fs.mkdir(WIFI_SCAN_LOCK, 448) then return { ok = false, err = "Another Wi-Fi scan is running" } end
+	local ok, result = pcall(function()
+		local command = "iwinfo " .. shell_quote(iface)
+		local info = sys.exec(command .. " info 2>/dev/null") or ""
+		local frequencies = sys.exec(command .. " freqlist 2>/dev/null") or ""
+		local scan = sys.exec("timeout 18 " .. command .. " scan 2>/dev/null && printf '\\nXMIR_SCAN_OK\\n'") or ""
+		if not scan:match("XMIR_SCAN_OK%s*$") then return { ok = false, err = "Wi-Fi scan failed" } end
+		return recommend_wifi(info, frequencies, scan)
+	end)
+	fs.rmdir(WIFI_SCAN_LOCK)
+	if not ok then return { ok = false, err = "Cannot read Wi-Fi scan results" } end
+	return result
+end
+
 local function send_wol(mac)
 	if not mac or not mac:match("^%x%x:%x%x:%x%x:%x%x:%x%x:%x%x$") then
 		return false, "Invalid MAC address format (use AA:BB:CC:DD:EE:FF)"
@@ -433,6 +569,20 @@ function action_api()
 			result = inventory(sys, fs)
 		elseif http.getenv("REQUEST_METHOD") == "POST" then
 			result = update_device_settings(http, sys, fs, act)
+		else
+			result = { ok = false, err = "POST required" }
+		end
+		http.prepare_content("application/json")
+		http.write_json(result)
+		return
+	end
+
+	if act == "wifi_radios" or act == "wifi_scan" then
+		local result
+		if act == "wifi_radios" then
+			result = { ok = true, radios = wifi_radios(sys) }
+		elseif http.getenv("REQUEST_METHOD") == "POST" then
+			result = scan_wifi(sys, require("nixio.fs"), http.formvalue("iface"))
 		else
 			result = { ok = false, err = "POST required" }
 		end

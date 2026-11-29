@@ -203,3 +203,9 @@ Bảng **LAN Devices** gộp DHCP lease với ARP hoàn chỉnh trên giao diệ
 Bảng chỉ đọc các nguồn trạng thái sẵn có, không quét chủ động. Tệp hãng trích từ ROM nằm trong RAM. Alias và danh sách tin cậy được lưu trong `/data/xmir_custom/aliases.conf` và `/data/xmir_custom/trusted_macs.conf` khi người dùng thay đổi giá trị. Hai tệp giữ qua reboot và nằm trong bản sao cấu hình.
 
 **Nghiệm thu trên CR8806 thật:** kiểm tra tên Xiaomi, thiết bị IP tĩnh, điện thoại dùng Private MAC, luồng xem trước và xác nhận **Trust All Current**, giữ alias/trust sau reboot và Wake-on-LAN trên một thiết bị có hỗ trợ.
+
+## 9. Wi-Fi Channel Advisor
+
+Chọn giao diện trong **Wi-Fi Channel Advisor** và bấm **Scan Wi-Fi Channels**. Panel chỉ quét sau khi xác nhận, hiển thị kênh hiện tại và gợi ý dựa trên kênh mà driver cho phép, độ rộng kênh và tín hiệu các mạng lân cận. Khi dữ liệu độ rộng thiếu, kết quả được đánh dấu là ước lượng. Với 5 GHz, kênh không DFS được ưu tiên nếu cả nhóm kênh phù hợp đều được phép. Gợi ý không tự đổi cấu hình Wi-Fi.
+
+**Nghiệm thu trên CR8806 thật:** đo mất gói và độ trễ trong lúc quét khi radio đang phục vụ thiết bị, xác nhận các kênh và nhóm kênh hợp lệ theo vùng, rồi thử quét thất bại để kiểm tra thông báo và khả năng quét lại.
