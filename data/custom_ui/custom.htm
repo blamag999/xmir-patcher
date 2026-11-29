@@ -471,7 +471,9 @@ local ver = require("xiaoqiang.XQVersion").webVersion
             $('#device-list-status').text('');
             $('#device-pause-status').text(res.pause_available
                 ? 'Pause applies to new WAN connections. LAN access is preserved.'
-                : 'Pause is unavailable for this management session or firewall layout.');
+                : (res.pause_status === 'ipv6_unavailable'
+                    ? 'Pause requires a verified IPv6 WAN forwarding path. Resume is still available.'
+                    : 'Pause is unavailable for this management session or firewall layout.'));
             knownDevices = Array.isArray(res.devices) ? res.devices : [];
             renderDevices();
         });
@@ -499,7 +501,7 @@ local ver = require("xiaoqiang.XQVersion").webVersion
     function updateDevices(params, message) {
         apiCall(params, function(err, res) {
             var success = !err && res && res.ok;
-            toast(success ? message : ((res && res.err) || 'Device update failed'), !success);
+            toast(success ? (res.msg || message) : ((res && res.err) || 'Device update failed'), !success);
             refreshDevices(true);
         });
     }

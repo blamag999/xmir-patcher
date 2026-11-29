@@ -2,7 +2,8 @@
 # fw3 include and CLI for the CR8806 per-device WAN policy.
 DATA_DIR=/data/xmir_custom
 PAUSED_FILE="$DATA_DIR/paused_macs.conf"
-LOCK=/tmp/xmir-device-pause.lock
+LOCK=/tmp/xmir-device-pause.flock
+STATUS_CACHE=/tmp/xmir-device-pause.status
 CHAIN=XMIR_DEV_PAUSE
 INCLUDE=firewall.xmir_device_pause
 INCLUDE_PATH=/etc/crontabs/patches/custom_ui/pause_firewall.sh
@@ -13,10 +14,35 @@ valid_mac() {
 
 router_mode() {
 	case "$(uci -q get xiaoqiang.common.NETMODE)" in
-		controller|router) ;;
+		''|controller|router|whc_cap) ;;
 		*) return 1 ;;
 	esac
 	[ "$(uci -q get misc.hardware.model)" = CR8806 ]
+}
+
+choose_wait() {
+	local family="$1"
+	if "$family" -w 2 -S FORWARD >/dev/null 2>&1; then printf 'seconds'
+	elif timeout -t 3 "$family" -w -S FORWARD >/dev/null 2>&1; then printf 'flag'
+	elif "$family" -S FORWARD >/dev/null 2>&1; then printf 'none'
+	else return 1
+	fi
+}
+
+firewall() {
+	local family="$1" wait
+	shift
+	case "$family" in
+		iptables) wait="$wait4" ;;
+		ip6tables) wait="$wait6" ;;
+		*) return 1 ;;
+	esac
+	case "$wait" in
+		seconds) "$family" -w 2 "$@" ;;
+		flag) timeout -t 3 "$family" -w "$@" ;;
+		none) "$family" "$@" ;;
+		*) return 1 ;;
+	esac
 }
 
 fw3_rules() {
@@ -31,23 +57,23 @@ zone_devices() {
 	local family="$1" kind="$2" rules
 	case "$kind" in
 		lan)
-			rules=$(fw3_rules "$family" -w 2 -S FORWARD) || return 1
+			rules=$(fw3_rules firewall "$family" -S FORWARD) || return 1
 			printf '%s\n' "$rules" | awk '
 				NF==6 && $1=="-A" && $2=="FORWARD" && $3=="-i" &&
-				$4 ~ /^[A-Za-z0-9_.:-]+$/ && $4 !~ /^-/ && $5=="-j" && $6=="zone_lan_forward" {print $4}' | sort -u
+				$4 ~ /^[A-Za-z0-9_.:-]+[+]?$/ && $4 !~ /^-/ && $5=="-j" && $6=="zone_lan_forward" {print $4}' | sort -u
 			;;
 		wan)
-			rules=$(fw3_rules "$family" -w 2 -S zone_wan_dest_ACCEPT) || return 1
+			rules=$(fw3_rules firewall "$family" -S zone_wan_dest_ACCEPT) || return 1
 			printf '%s\n' "$rules" | awk '
 				NF==6 && $1=="-A" && $2=="zone_wan_dest_ACCEPT" && $3=="-o" &&
-				$4 ~ /^[A-Za-z0-9_.:-]+$/ && $4 !~ /^-/ && $5=="-j" && $6=="ACCEPT" {print $4}' | sort -u
+				$4 ~ /^[A-Za-z0-9_.:-]+[+]?$/ && $4 !~ /^-/ && $5=="-j" && $6=="ACCEPT" {print $4}' | sort -u
 			;;
 	esac
 }
 
 get_topology() {
 	local family="$1" rules
-	rules=$(fw3_rules "$family" -w 2 -S zone_lan_forward) || return 1
+	rules=$(fw3_rules firewall "$family" -S zone_lan_forward) || return 1
 	printf '%s\n' "$rules" | grep -Fxq -- '-A zone_lan_forward -j zone_wan_dest_ACCEPT' || return 1
 	lan_devices=$(zone_devices "$family" lan) || return 1
 	wan_devices=$(zone_devices "$family" wan) || return 1
@@ -57,20 +83,20 @@ get_topology() {
 # Remove only our own insertion points and chain. No broad rule or flow flush.
 clear_family() {
 	local family="$1" rules jumps in_dev out_dev tables
-	rules=$("$family" -w 2 -S FORWARD 2>/dev/null) || return 1
+	rules=$(firewall "$family" -S FORWARD 2>/dev/null) || return 1
 	jumps=$(printf '%s\n' "$rules" | awk -v chain="$CHAIN" '
 		NF==8 && $1=="-A" && $2=="FORWARD" && $3=="-i" && $5=="-o" && $7=="-j" && $8==chain &&
-		$4 ~ /^[A-Za-z0-9_.:-]+$/ && $6 ~ /^[A-Za-z0-9_.:-]+$/ && $4 !~ /^-/ && $6 !~ /^-/ { print $4, $6 }')
+		$4 ~ /^[A-Za-z0-9_.:-]+[+]?$/ && $6 ~ /^[A-Za-z0-9_.:-]+[+]?$/ && $4 !~ /^-/ && $6 !~ /^-/ { print $4, $6 }')
 	if [ -n "$jumps" ]; then
 		while read -r in_dev out_dev; do
-			"$family" -w 2 -D FORWARD -i "$in_dev" -o "$out_dev" -j "$CHAIN" || return 1
+			firewall "$family" -D FORWARD -i "$in_dev" -o "$out_dev" -j "$CHAIN" || return 1
 		done <<JUMPS
 $jumps
 JUMPS
 	fi
-	tables=$("$family" -w 2 -S 2>/dev/null) || return 1
+	tables=$(firewall "$family" -S 2>/dev/null) || return 1
 	if printf '%s\n' "$tables" | grep -Fxq -- "-N $CHAIN"; then
-		"$family" -w 2 -F "$CHAIN" && "$family" -w 2 -X "$CHAIN" || return 1
+		firewall "$family" -F "$CHAIN" && firewall "$family" -X "$CHAIN" || return 1
 	fi
 }
 
@@ -84,21 +110,22 @@ clear_policy() {
 apply_family() {
 	local family="$1" policy="$2" lan_devices wan_devices in_dev out_dev mac count=0 rules prefix
 	get_topology "$family" || return 1
-	"$family" -w 2 -N "$CHAIN" || return 1
+	firewall "$family" -N "$CHAIN" || return 1
 	while IFS= read -r mac; do
+		[ -n "$mac" ] || continue
 		valid_mac "$mac" || return 1
-		"$family" -w 2 -A "$CHAIN" -m mac --mac-source "$mac" -j REJECT || return 1
-		"$family" -w 2 -C "$CHAIN" -m mac --mac-source "$mac" -j REJECT || return 1
+		firewall "$family" -A "$CHAIN" -m mac --mac-source "$mac" -j REJECT || return 1
+		firewall "$family" -C "$CHAIN" -m mac --mac-source "$mac" -j REJECT || return 1
 	done < "$policy"
 	for in_dev in $lan_devices; do
 		for out_dev in $wan_devices; do
 			[ "$in_dev" != "$out_dev" ] || return 1
-			"$family" -w 2 -I FORWARD 1 -i "$in_dev" -o "$out_dev" -j "$CHAIN" || return 1
+			firewall "$family" -I FORWARD 1 -i "$in_dev" -o "$out_dev" -j "$CHAIN" || return 1
 			count=$((count + 1))
 		done
 	done
 
-	rules=$("$family" -w 2 -S FORWARD) || return 1
+	rules=$(firewall "$family" -S FORWARD) || return 1
 	prefix=$(printf '%s\n' "$rules" | awk -v n="$count" '$1=="-A" && ++k<=n')
 	for in_dev in $lan_devices; do
 		for out_dev in $wan_devices; do
@@ -151,6 +178,13 @@ error() {
 	return 1
 }
 
+save_policy() {
+	local pending="$1"
+	{ [ ! -s "$pending" ] && [ ! -f "$PAUSED_FILE" ]; } ||
+	{ [ -f "$PAUSED_FILE" ] && cmp -s "$pending" "$PAUSED_FILE"; } ||
+	{ mkdir -p "$DATA_DIR" && cp "$pending" "$PAUSED_FILE.tmp" && mv -f "$PAUSED_FILE.tmp" "$PAUSED_FILE"; }
+}
+
 update_policy() {
 	local mode="$1" mac="$2" administrator="$3"
 	valid_mac "$mac" || { error 'Invalid device MAC'; return 1; }
@@ -165,30 +199,39 @@ update_policy() {
 			return 1
 		fi
 	fi
-	local pending="$LOCK/pending"
+	local pending="$work/pending"
 	if [ -f "$PAUSED_FILE" ]; then
-		awk -v mac="$mac" '$0 != mac' "$PAUSED_FILE" > "$pending" || return 1
+		awk -v mac="$mac" 'NF && $0 != mac' "$PAUSED_FILE" > "$pending" || { error 'Cannot read or stage saved pause rules'; return 1; }
 	else
-		: > "$pending" || return 1
+		: > "$pending" || { error 'Cannot stage pause rules'; return 1; }
 	fi
-	if [ "$mode" = pause ]; then printf '%s\n' "$mac" >> "$pending" || return 1; fi
-	sort -u "$pending" > "$LOCK/sorted" || return 1
-	pending="$LOCK/sorted"
+	if [ "$mode" = pause ]; then printf '%s\n' "$mac" >> "$pending" || { error 'Cannot stage device MAC'; return 1; }; fi
+	sort -u "$pending" > "$work/sorted" || { error 'Cannot sort pending pause rules'; return 1; }
+	pending="$work/sorted"
 
-	if apply_policy "$pending" > "$LOCK/apply.log" 2>&1 &&
-	   { [ ! -s "$pending" ] || register_include > "$LOCK/apply.log" 2>&1; }; then
-		if { [ ! -s "$pending" ] && [ ! -f "$PAUSED_FILE" ]; } ||
-		   { [ -f "$PAUSED_FILE" ] && cmp -s "$pending" "$PAUSED_FILE"; } ||
-		   { mkdir -p "$DATA_DIR" && cp "$pending" "$PAUSED_FILE.tmp" && mv -f "$PAUSED_FILE.tmp" "$PAUSED_FILE"; }; then
+	if [ "$mode" = resume ] && [ -s "$pending" ] &&
+	   { ! router_mode || ! get_topology iptables || ! get_topology ip6tables; }; then
+		if clear_policy > "$work/apply.log" 2>&1 && save_policy "$pending"; then
+			printf '{"ok":true,"msg":"Device resumed. Other saved pauses will reapply when IPv4 and IPv6 forwarding return."}\n'
+			return 0
+		fi
+		rm -f "$PAUSED_FILE.tmp"
+		error 'Could not clear runtime rules or save the resume change'
+		return 1
+	fi
+
+	if apply_policy "$pending" > "$work/apply.log" 2>&1 &&
+	   { [ ! -s "$pending" ] || register_include > "$work/apply.log" 2>&1; }; then
+		if save_policy "$pending"; then
 			printf '{"ok":true}\n'
 			return 0
 		fi
 	fi
 	rm -f "$PAUSED_FILE.tmp"
-	if apply_policy "$PAUSED_FILE" > "$LOCK/restore.log" 2>&1; then
+	if apply_policy "$PAUSED_FILE" > "$work/restore.log" 2>&1; then
 		error 'Pause change failed; previous policy restored'
 	else
-		if clear_policy > "$LOCK/restore.log" 2>&1; then
+		if clear_policy > "$work/restore.log" 2>&1; then
 			error 'Pause change and rollback failed; runtime rules cleared, saved policy retained'
 		else
 			error 'Pause change and rollback failed; check firewall locally'
@@ -196,27 +239,48 @@ update_policy() {
 	fi
 }
 
+pause_status() {
+	local now stamp cached result
+	router_mode || { printf 'mode_unavailable\n'; return; }
+	now=$(date +%s)
+	if read -r stamp cached 2>/dev/null < "$STATUS_CACHE"; then
+		case "$stamp" in
+			''|*[!0-9]*) ;;
+			*) if [ "$now" -ge "$stamp" ] && [ "$((now-stamp))" -lt 45 ]; then
+				printf '%s\n' "$cached"
+				return
+			fi ;;
+		esac
+	fi
+	wait4=$(choose_wait iptables)
+	wait6=$(choose_wait ip6tables)
+	if ! get_topology iptables; then result=ipv4_unavailable
+	elif ! get_topology ip6tables; then result=ipv6_unavailable
+	else result=ready
+	fi
+	printf '%s %s\n' "$now" "$result" > "$STATUS_CACHE"
+	printf '%s\n' "$result"
+}
+
 main() {
-	local action="${1:-reload}" lan_devices wan_devices
-	if [ "$action" = status ]; then
-		if router_mode && get_topology iptables && get_topology ip6tables; then printf 'ready\n'; fi
-		return 0
-	fi
+	local action="${1:-reload}" lan_devices wan_devices wait4 wait6 work
+	[ "$action" != status ] || { pause_status; return; }
 	if [ "$action" = reload ] && [ ! -s "$PAUSED_FILE" ]; then return 0; fi
-	if [ "$action" = uninstall ] && [ ! -e "$PAUSED_FILE" ] &&
-	   ! uci -q get "$INCLUDE" >/dev/null &&
-	   ! iptables -w 2 -S "$CHAIN" >/dev/null 2>&1 &&
-	   ! ip6tables -w 2 -S "$CHAIN" >/dev/null 2>&1; then
-		return 0
-	fi
 	umask 077
-	local attempt=0
-	while ! mkdir "$LOCK" 2>/dev/null; do
-		attempt=$((attempt + 1))
-		[ "$attempt" -lt 5 ] || { error 'Pause settings are busy'; return 1; }
-		sleep 1
-	done
-	trap 'rm -f "$LOCK/pending" "$LOCK/sorted" "$LOCK/apply.log" "$LOCK/restore.log"; rmdir "$LOCK"' EXIT
+	# A kernel-owned lock expires when the last process holding fd 9 exits.
+	if ! command -v flock >/dev/null || ! { exec 9>"$LOCK"; } || ! flock -w 4 9; then
+		error 'Pause settings are busy or flock is unavailable'
+		return 1
+	fi
+	rm -f "$STATUS_CACHE"
+	wait4=$(choose_wait iptables)
+	wait6=$(choose_wait ip6tables)
+	if [ -z "$wait4" ] || [ -z "$wait6" ]; then
+		error 'Cannot read IPv4 and IPv6 firewall rules'
+		return 1
+	fi
+	work=$(mktemp -d /tmp/xmir-pause.XXXXXX) || { error 'Cannot create pause staging directory'; return 1; }
+	trap 'rm -f "$work/pending" "$work/sorted" "$work/apply.log" "$work/restore.log"; rmdir "$work"' EXIT
 	trap 'exit 1' HUP INT TERM
 
 	case "$action" in

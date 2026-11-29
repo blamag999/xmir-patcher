@@ -117,21 +117,28 @@ end
 local function management_mac(http, sys)
 	local peer = http.getenv("REMOTE_ADDR") or ""
 	peer = peer:match("^::[fF][fF][fF][fF]:([%d.]+)$") or peer
-	peer = peer:match("^([%x:%.]+)%%[%w_.%-]+$") or peer
+	local address, zone = peer:match("^([%x:%.]+)%%([%w_.%-]+)$")
+	peer = (address or peer):lower()
 	if not peer:match("^[%x:%.]+$") or #peer > 45 then return nil end
 	local family = peer:find(":", 1, true) and "-6" or "-4"
 	if family == "-4" and not peer:match("^%d+%.%d+%.%d+%.%d+$") then return nil end
 	local lan = lan_device_name(sys)
-	if not lan then return nil end
-	local route = sys.exec("ip " .. family .. " route get " .. shell_quote(peer) .. " 2>/dev/null") or ""
+	if not lan or (zone and (family ~= "-6" or zone ~= lan)) then return nil end
+	if family == "-6" and peer:match("^fe[89ab]") and not zone then return nil end
+	local scope = zone and (" oif " .. shell_quote(lan)) or ""
+	local route = sys.exec("ip " .. family .. " route get " .. shell_quote(peer) .. scope .. " 2>/dev/null") or ""
 	local first = route:match("^[^\r\n]+") or ""
 	if first:match("%s+via%s+") or first:match("%s+dev%s+(%S+)") ~= lan then return nil end
-	local neighbours = sys.exec("ip " .. family .. " neigh show dev " .. shell_quote(lan) .. " 2>/dev/null") or ""
+	local neighbours = sys.exec("ip " .. family .. " neigh show to " .. shell_quote(peer) .. " dev " .. shell_quote(lan) .. " 2>/dev/null") or ""
 	local found
 	for line in neighbours:gmatch("[^\r\n]+") do
-		local ip, raw_mac = line:match("^(%S+)%s+.*lladdr%s+(%S+)")
-		local state = line:match("(%S+)%s*$")
-		if ip == peer and (state == "REACHABLE" or state == "STALE" or state == "DELAY" or state == "PROBE" or state == "PERMANENT") then
+		local raw_mac, suffix = line:match("^%S+%s+.*lladdr%s+(%S+)%s+(.*)")
+		local valid = false
+		local states = { REACHABLE = true, STALE = true, DELAY = true, PROBE = true, PERMANENT = true }
+		for word in (suffix or ""):gmatch("%S+") do
+			if states[word] then valid = true; break end
+		end
+		if raw_mac and valid then
 			local mac = normalize_mac(raw_mac)
 			if mac and found and mac ~= found then return nil end
 			found = mac or found
@@ -203,7 +210,8 @@ local function inventory(http, sys, fs)
 	local paused = read_device_settings(PAUSED_FILE, false, fs)
 	if not paused then return { ok = false, err = "Cannot read saved pause settings" } end
 	local admin = management_mac(http, sys)
-	local pause_available = admin ~= nil and (sys.exec(PAUSE_SH .. " status") or ""):match("^ready%s*$") ~= nil
+	local pause_status = admin and (sys.exec(PAUSE_SH .. " status") or ""):match("^([%w_]+)%s*$") or "session_unavailable"
+	local pause_available = pause_status == "ready"
 	local current, results, prefixes = lan_devices(sys), {}, {}
 	for mac in pairs(paused) do
 		if not current[mac] then current[mac] = { mac = mac, saved_only = true } end
@@ -223,7 +231,7 @@ local function inventory(http, sys, fs)
 		device.vendor = prefixes[device.mac:sub(1, 8):gsub(":", "-")] or nil
 	end
 	table.sort(results, function(a, b) return a.mac < b.mac end)
-	return { ok = true, devices = results, pause_available = pause_available }
+	return { ok = true, devices = results, pause_available = pause_available, pause_status = pause_status }
 end
 
 local function save_device_settings(path, records, aliases, fs)

@@ -226,9 +226,9 @@ Cập nhật cả `Code.gs` và `Dashboard.html` trong bản triển khai Apps S
 
 ## 11. Pause / Resume Internet theo thiết bị
 
-Trong **LAN Devices**, **Pause Internet** áp dụng quy tắc từ LAN ra WAN cho MAC đã chọn trên cả IPv4 và IPv6. Router xác minh MAC của phiên quản trị từ địa chỉ kết nối và bảng láng giềng LAN. Nút Pause bị vô hiệu hóa cho phiên chưa xác minh được, cho chính thiết bị đang quản trị và cho cấu hình ngoài chế độ router được hỗ trợ. **Resume** vẫn khả dụng cho thiết bị đã lưu kể cả khi nó ngắt kết nối.
+Trong **LAN Devices**, **Pause Internet** áp dụng quy tắc từ LAN ra WAN cho MAC đã chọn trên cả IPv4 và IPv6. Router xác minh MAC của phiên quản trị từ địa chỉ kết nối và bảng láng giềng LAN. Nút Pause bị vô hiệu hóa cho phiên chưa xác minh được, cho chính thiết bị đang quản trị và cho cấu hình ngoài chế độ router được hỗ trợ. **Resume** vẫn khả dụng cho thiết bị đã lưu kể cả khi nó ngắt kết nối. Khi thiếu đường chuyển tiếp IPv6 hoặc đổi chế độ router, panel dọn các quy tắc Pause đang chạy trước khi lưu thay đổi Resume. Các mục Pause còn lại sẽ được áp lại khi firewall xác nhận đủ hai đường chuyển tiếp.
 
-Helper kiểm tra điểm gắn quy tắc trong các chain fw3 đang chạy trước khi lưu `/data/xmir_custom/paused_macs.conf`. Lỗi ở một họ địa chỉ kích hoạt hoàn tác. Khi lưu lần đầu, panel đăng ký một firewall include để áp lại danh sách sau khi nạp lại firewall. Trình gỡ panel dọn các quy tắc của tính năng, include và danh sách Pause. Nếu dọn thất bại, trình gỡ dừng để giữ đường phục hồi.
+Helper dò tùy chọn chờ khóa của từng công cụ xtables, dùng khóa `flock` trong RAM và kiểm tra điểm gắn quy tắc trong các chain fw3 đang chạy trước khi lưu `/data/xmir_custom/paused_macs.conf`. Lỗi ở một họ địa chỉ kích hoạt hoàn tác. Khi lưu lần đầu, panel đăng ký một firewall include để áp lại danh sách sau khi nạp lại firewall. Trình gỡ panel dọn các quy tắc của tính năng, include và danh sách Pause. Nếu dọn thất bại, trình gỡ dừng để giữ đường phục hồi.
 
 **Luồng đã được tăng tốc NSS/ECM có thể tiếp tục.** Nút Pause áp dụng quy tắc cho kết nối WAN mới. Nếu cần khôi phục toàn bộ thiết bị đang Pause từ phiên SSH nội bộ, chạy lệnh dọn riêng của tính năng:
 
@@ -236,7 +236,7 @@ Helper kiểm tra điểm gắn quy tắc trong các chain fw3 đang chạy trư
 /etc/crontabs/patches/custom_ui/pause_firewall.sh uninstall
 ```
 
-**Nghiệm thu trên CR8806 thật:** thử từ phiên quản trị IPv4 và IPv6, kiểm tra chặn WAN và giữ truy cập LAN trên thiết bị đích, xác nhận thiết bị khác vẫn dùng mạng, đo tác động lên video đang chạy, rồi thử firewall reload, reboot, Resume và gỡ panel. Mô phỏng ngoại tuyến đã bao phủ lỗi áp dụng IPv6 và khôi phục nguyên trạng của hai họ địa chỉ.
+**Nghiệm thu trên CR8806 thật:** thử từ phiên quản trị IPv4 và IPv6, kiểm tra chặn WAN và giữ truy cập LAN trên thiết bị đích, xác nhận thiết bị khác vẫn dùng mạng, đo tác động lên video đang chạy, rồi thử firewall reload, reboot, Resume và gỡ panel. Mô phỏng ngoại tuyến đã bao phủ lỗi áp dụng IPv6, hai dạng tùy chọn `-w` và trường hợp công cụ thiếu tùy chọn này, WAN wildcard, Resume khi mất đường IPv6, quản trị IPv6 link-local có zone và tiến trình giữ khóa bị ngắt.
 
 ### Checklist tương thích ROM CR8806 6.2.33
 
