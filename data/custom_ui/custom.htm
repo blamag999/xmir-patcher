@@ -250,7 +250,7 @@ body.cp-layout { margin: 0; }
 <section class="cp-panel"><h2>Thiết bị trong mạng</h2><p class="cp-stat-sub">Xem danh sách thường dùng trên giao diện Xiaomi gốc.</p><details class="cp-disclosure" id="cp-device-manager"><summary>Trust / Pause / Resume / Wake-on-LAN</summary><div class="cp-detail-body"><section class="cp-panel" id="cp-view-devices" aria-labelledby="cp-title-devices">
                     <h2 id="cp-title-devices" tabindex="-1">Thiết bị trong mạng</h2>
                     <div class="cp-toolbar">
-                        <input type="search" id="device-search" class="cp-input" aria-label="Tìm thiết bị" placeholder="Tìm theo tên, IP hoặc MAC">
+                        <input type="search" id="device-search" class="cp-input" aria-label="Tìm thiết bị" placeholder="Tìm theo tên, IP hoặc MAC"><button type="button" id="btn-refresh-devices" class="cp-btn cp-btn-sm">Cập nhật thiết bị</button>
                         <span id="device-new-count" class="cp-badge cp-badge-warn" hidden></span>
                     </div>
                     <p id="device-list-status" class="cp-stat-sub" role="status"></p>
@@ -407,7 +407,6 @@ body.cp-layout { margin: 0; }
 <%include("web/inc/g.js")%>
 <script>
 (function() {
-    var STOCK_DEVICE_URL = '<%=luci.dispatcher.build_url("api", "misystem", "devicelist")%>';
     var API_URL = '<%=luci.dispatcher.build_url("web", "custom", "api")%>';
     var overviewLoading = false;
     var overviewUpdatedAt = null;
@@ -472,8 +471,6 @@ body.cp-layout { margin: 0; }
     }
 
     var knownDevices = [];
-    var stockNames = Object.create(null);
-    var stockFallbackNames = Object.create(null);
     var deviceRequest = 0;
     var deviceLoading = false;
     var renderedDevices = '';
@@ -481,8 +478,8 @@ body.cp-layout { margin: 0; }
     var haveDeviceList = false;
 
     function deviceName(device) {
-        return device.alias || stockNames[device.mac] || device.hostname || stockFallbackNames[device.mac] ||
-            (device.private_mac ? 'Private / Local MAC' : device.vendor) || 'Unknown device';
+        return device.alias || device.hostname ||
+            (device.private_mac ? 'MAC riêng tư' : device.vendor) || 'Thiết bị chưa đặt tên';
     }
 
     function renderDevices() {
@@ -495,7 +492,6 @@ body.cp-layout { margin: 0; }
         var active = devices.filter(function(device) { return device.active; });
         var newCount = active.filter(function(device) { return !device.trusted; }).length;
         $('#device-new-count').text(newCount + ' mới').prop('hidden', newCount === 0);
-        if (haveDeviceList) $('#cp-device-summary').text(active.length + ' đang hoạt động').attr('title', 'Theo lần kiểm tra gần nhất');
         $('#btn-trust-current').prop('disabled', newCount === 0);
 
         var search = $.trim($('#device-search').val()).toLowerCase();
@@ -564,6 +560,7 @@ body.cp-layout { margin: 0; }
     }
 
     $('#device-search').on('input', renderDevices);
+    $('#btn-refresh-devices').on('click', function() { refreshDevices(); });
 
     function refreshDevices(force) {
         if (deviceLoading) return;
