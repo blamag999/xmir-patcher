@@ -93,8 +93,8 @@
       </section>
       <div class="section-head"><h2>Network traffic</h2><p>Download and upload · GB</p></div>
       <section class="grid-2" aria-label="Traffic summary">
-        <article class="card kpi-card"><div class="kpi-label">This month</div><div class="kpi-val" id="kpi-month">— GB</div><div class="kpi-sub" id="kpi-month-sub">Awaiting data</div><div class="kpi-sub" id="kpi-month-forecast"></div></article>
         <article class="card kpi-card"><div class="kpi-label">Today</div><div class="kpi-val" id="kpi-today">— GB</div><div class="kpi-sub" id="kpi-today-sub">Awaiting data</div></article>
+        <article class="card kpi-card"><div class="kpi-label">This month</div><div class="kpi-val" id="kpi-month">— GB</div><div class="kpi-sub" id="kpi-month-sub">Awaiting data</div><div class="kpi-sub" id="kpi-month-forecast"></div></article>
       </section>
       <section class="grid-2" style="margin-top:14px" aria-label="Traffic charts">
         <article class="card"><div class="card-hd"><h3>Daily traffic · 30 days</h3></div><div class="kpi-sub" id="traffic-coverage"></div><div class="chart-box"><canvas id="chart-daily" role="img" aria-label="Stacked daily download and upload traffic in GB, with absent days shown as gaps."></canvas></div></article>
@@ -200,48 +200,83 @@
     }
 
     function renderClientDistribution(latest) {
-      var total = Number(latest.clients);
-      var knownTotal = Number.isFinite(total) && total >= 0 ? Math.round(total) : null;
+      var value = latest.clients;
+      var total = Number(value);
+      var knownTotal = value !== null && value !== '' && Number.isSafeInteger(total) && total >= 0 ? total : null;
       document.getElementById('kpi-clients').textContent = knownTotal === null ? '—' : String(knownTotal);
       document.getElementById('clients-total').textContent = knownTotal === null ? '—' : String(knownTotal);
       var raw = typeof latest.clients_band === 'string' ? latest.clients_band.trim() : '';
       var match = /^(\d+)\/(\d+)\/(\d+)\/(\d+)$/.exec(raw);
-      var bar = document.getElementById('device-bar'), legend = document.getElementById('device-legend');
-      bar.textContent = ''; legend.textContent = '';
+      var bar = document.getElementById('device-bar');
+      var legend = document.getElementById('device-legend');
+      var note = document.getElementById('device-note');
+      bar.textContent = '';
+      legend.textContent = '';
       if (!match) {
-        bar.setAttribute('aria-label', 'Connection breakdown not available');
-        var empty = document.createElement('li'); empty.textContent = 'Connection breakdown unavailable';
+        bar.setAttribute('aria-label', 'Connection breakdown unavailable');
+        var empty = document.createElement('li');
+        empty.textContent = 'Connection breakdown unavailable';
         legend.appendChild(empty);
+        note.textContent = 'No reliable connection-type data was received.';
         return;
       }
       var counts = match.slice(1).map(Number);
-      var sum = counts.reduce(function(a,b) { return a + b; }, 0);
+      if (!counts.every(Number.isSafeInteger)) {
+        bar.setAttribute('aria-label', 'Connection breakdown invalid');
+        var invalid = document.createElement('li');
+        invalid.textContent = 'Invalid connection counts';
+        legend.appendChild(invalid);
+        note.textContent = 'Connection-type measurements could not be verified.';
+        return;
+      }
+      var measured = counts.reduce(function(a, b) { return a + b; }, 0);
+      var missing = knownTotal !== null ? Math.max(0, knownTotal - measured) : 0;
+      var exceeds = knownTotal !== null && measured > knownTotal;
       var types = ['Wi-Fi 2.4 GHz', 'Wi-Fi 5 GHz', 'Wired (LAN)', 'Unknown'];
-      var colors = ['#38bdf8','#a78bfa','#34d399','#fbbf24'];
+      var colors = ['#38bdf8', '#a78bfa', '#34d399', '#fbbf24'];
+      if (missing > 0) {
+        types.push('Unclassified');
+        colors.push('#8293ac');
+        counts.push(missing);
+      }
+      var denominator = exceeds || knownTotal === null ? measured : knownTotal;
       var descriptions = [];
       types.forEach(function(name, i) {
-        var pct = sum ? counts[i] / sum * 100 : 0;
-        descriptions.push(name + ': ' + counts[i] + ' (' + pct.toFixed(1) + '%)');
+        var pct = denominator ? counts[i] / denominator * 100 : 0;
+        var description = name + ': ' + counts[i] + ' (' + pct.toFixed(1) + '%)';
+        descriptions.push(description);
         if (counts[i] > 0) {
           var segment = document.createElement('span');
-          segment.className = 'device-segment'; segment.style.flex = String(counts[i]);
-          segment.style.backgroundColor = colors[i]; segment.title = descriptions[i];
+          segment.className = 'device-segment';
+          segment.style.flex = String(counts[i]);
+          segment.style.backgroundColor = colors[i];
+          segment.title = description;
           bar.appendChild(segment);
         }
-        var item = document.createElement('li'), swatch = document.createElement('span');
-        swatch.className = 'swatch'; swatch.style.backgroundColor = colors[i];
+        var item = document.createElement('li');
+        var swatch = document.createElement('span');
+        swatch.className = 'swatch';
+        swatch.style.backgroundColor = colors[i];
         swatch.setAttribute('aria-hidden', 'true');
-        item.appendChild(swatch); item.appendChild(document.createTextNode(descriptions[i]));
+        item.appendChild(swatch);
+        item.appendChild(document.createTextNode(description));
         legend.appendChild(item);
       });
-      bar.setAttribute('aria-label', 'Connection types: ' + descriptions.join(', '));
-      var note = document.getElementById('device-note');
-      note.textContent = knownTotal !== null && knownTotal !== sum
-        ? 'Breakdown totals ' + sum + ' devices; overall client count reports ' + knownTotal + '. Measurements may differ.'
-        : 'Groups indicate connection type, not device model.';
+      bar.setAttribute('aria-label', 'Client connections: ' + descriptions.join(', '));
+      if (exceeds) {
+        note.textContent = 'Warning: connection groups total ' + measured +
+          ', exceeding the reported ' + knownTotal + ' clients. Percentages use the group total; verify collector data.';
+      } else if (missing > 0) {
+        note.textContent = missing + ' of ' + knownTotal +
+          ' reported clients lack connection-type classification. This difference is displayed separately from Unknown.';
+      } else if (knownTotal === null) {
+        note.textContent = 'Overall client count unavailable; percentages use classified-group totals.';
+      } else {
+        note.textContent = 'Groups indicate connection type, not device model.';
+      }
     }
 
-    function renderDiagnostics(data, latest, approxDays) {
+        function renderDiagnostics(data, latest, approxDays) {
       document.getElementById('diag-unverified').textContent = String(Number(data.unverifiedCount) || 0);
       document.getElementById('diag-baselines').textContent = String(approxDays.length);
       if (!latest) return;
