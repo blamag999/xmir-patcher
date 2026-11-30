@@ -142,8 +142,8 @@ function refreshCr8806Dashboard() {
     } else {
       dashboard.getRange('B13:F13').clearContent();
     }
-    dashboard.getRange('B17').setFormula('=IFERROR(LOOKUP(2,1/(DailySummary!A2:A<>""),DailySummary!F2:F),"")');
-    dashboard.getRange('D17').setFormula('=IFERROR(LOOKUP(2,1/(MonthlySummary!A2:A<>""),MonthlySummary!F2:F),"")');
+    dashboard.getRange('B17').setFormula('=IFERROR(ARRAYFORMULA(LOOKUP(2;1/(DailySummary!A2:A<>"");DailySummary!F2:F));"")');
+    dashboard.getRange('D17').setFormula('=IFERROR(ARRAYFORMULA(LOOKUP(2;1/(MonthlySummary!A2:A<>"");MonthlySummary!F2:F));"")');
     dashboard.getRange('F17').setValue(latest ? sheetDateText_(latest[3], 'yyyy-MM-dd HH:mm:ss') : '—');
     dashboard.getRange('B17:D17').setNumberFormat('0.00 "GB"');
     SpreadsheetApp.flush();
