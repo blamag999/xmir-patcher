@@ -34,10 +34,28 @@
     table{width:100%;min-width:420px;border-collapse:collapse;font-size:13px;font-variant-numeric:tabular-nums}
     th,td{padding:10px 12px;text-align:left;border-bottom:1px solid var(--border);white-space:nowrap}
     th{color:var(--muted);font-weight:680}td:last-child{font-weight:740;color:var(--text)}tbody tr:hover{background:var(--raised)}
+    .status-strip{display:flex;flex-wrap:wrap;gap:12px;align-items:center;padding:16px 20px;background:var(--surface);border:1px solid var(--border);border-radius:var(--radius)}
+    .status-item{display:flex;flex-wrap:wrap;gap:6px;align-items:baseline;font-variant-numeric:tabular-nums;min-width:0}
+    .status-label{font-size:12px;color:var(--muted);font-weight:700;text-transform:uppercase;letter-spacing:.05em}
+    .status-value{font-size:14px;font-weight:700;overflow-wrap:anywhere}
+    .status-sep{height:22px;width:1px;background:var(--border)}
+    .meter{height:10px;border-radius:99px;overflow:hidden;background:#34465e;margin-top:14px}
+    .meter-fill{height:100%;width:0;background:var(--accent);border-radius:99px}
+    .meter-fill.cpu{background:#60a5fa}.meter-fill.ram{background:#a78bfa}.meter-fill.temp{background:#fbbf24}
+    .device-layout{display:flex;align-items:center;gap:20px;flex-wrap:wrap}
+    .device-total{font-size:36px;font-weight:780;line-height:1.1;font-variant-numeric:tabular-nums}
+    .device-main{flex:1;min-width:0}.device-bar{display:flex;overflow:hidden;width:100%;height:20px;border-radius:8px;background:#34465e;margin:12px 0 15px}
+    .device-segment{height:100%;min-width:0}.device-legend{display:flex;gap:10px 20px;flex-wrap:wrap;margin:0;padding:0;list-style:none}
+    .device-legend li{display:flex;align-items:center;gap:7px;color:var(--muted);font-size:13px}
+    .swatch{width:11px;height:11px;flex:none;border-radius:3px}
+    .details-panel{margin-top:22px;background:var(--surface);border:1px solid var(--border);border-radius:var(--radius);padding:0 18px}
+    .details-panel summary{cursor:pointer;padding:17px 0;font-weight:720;min-height:50px}.details-panel[open] summary{border-bottom:1px solid var(--border)}
+    .diagnostic-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;padding:18px 0}
+    .diagnostic-grid dt{font-size:12px;color:var(--muted)}.diagnostic-grid dd{margin:3px 0 0;font-weight:680;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
     .footnote{color:var(--quiet);font-size:12px;margin:24px 0 0}
     .chart-fallback{padding:20px;color:var(--warning);border:1px dashed var(--border);border-radius:12px}
     @media(max-width:1050px){.grid-4{grid-template-columns:repeat(2,minmax(0,1fr))}}
-    @media(max-width:700px){.wrap{padding:18px 14px 40px}.hd{gap:12px}.header-status{align-items:flex-start;text-align:left}.grid-4,.grid-2{grid-template-columns:minmax(0,1fr)}.card{padding:16px}.section-head{align-items:flex-start;flex-direction:column;gap:2px}.chart-box{height:240px}.chart-box.tall{height:260px}.badge{max-width:100%}}
+    @media(max-width:700px){.wrap{padding:18px 14px 40px}.hd{gap:12px}.header-status{align-items:flex-start;text-align:left}.grid-4,.grid-2{grid-template-columns:minmax(0,1fr)}.card{padding:16px}.status-strip{padding:14px}.status-sep{display:none}.status-item{width:calc(50% - 8px)}.diagnostic-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.section-head{align-items:flex-start;flex-direction:column;gap:2px}.chart-box{height:240px}.badge{max-width:100%}}
     @media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}}
   </style>
 </head>
@@ -49,25 +67,50 @@
       <div class="header-status"><span id="status-badge" class="badge off" role="status" aria-live="polite">Checking connection…</span><span class="lead">Data supplied by your router</span></div>
     </header>
     <main id="main">
-      <div class="section-head"><h2>At a glance</h2><p>Latest available samples</p></div>
-      <section class="grid-4" aria-label="Key metrics">
-        <article class="card kpi-card"><div class="kpi-label">Monthly traffic</div><div class="kpi-val" id="kpi-month">— GB</div><div class="kpi-sub" id="kpi-month-sub">Awaiting data</div><div class="kpi-sub" id="kpi-month-forecast"></div></article>
-        <article class="card kpi-card"><div class="kpi-label">Today's traffic</div><div class="kpi-val" id="kpi-today">— GB</div><div class="kpi-sub" id="kpi-today-sub">Awaiting data</div></article>
-        <article class="card kpi-card"><div class="kpi-label">CPU / RAM / temperature</div><div class="kpi-val compact" id="kpi-hw">—</div><div class="kpi-sub" id="kpi-hw-sub">Awaiting data</div></article>
-        <article class="card kpi-card"><div class="kpi-label">WAN / uptime</div><div class="kpi-val compact" id="kpi-wan">—</div><div class="kpi-sub" id="kpi-uptime">Awaiting data</div><div class="kpi-sub"><span id="kpi-link-badge" class="badge">WAN link: Unknown</span></div><div class="kpi-sub" id="kpi-ping">Ping: Unknown</div><div class="kpi-sub" id="kpi-client-bands">Clients by connection: Unknown</div></article>
+      <section class="status-strip" aria-label="Router connection status">
+        <div class="status-item"><span class="status-label">WAN</span><span class="status-value" id="kpi-link">Unknown</span></div><span class="status-sep" aria-hidden="true"></span>
+        <div class="status-item"><span class="status-label">Ping</span><span class="status-value" id="kpi-ping">—</span></div><span class="status-sep" aria-hidden="true"></span>
+        <div class="status-item"><span class="status-label">Uptime</span><span class="status-value" id="kpi-uptime">—</span></div><span class="status-sep" aria-hidden="true"></span>
+        <div class="status-item"><span class="status-label">WAN IP</span><span class="status-value" id="kpi-wan">—</span></div>
       </section>
-      <div class="section-head"><h2>Traffic trends</h2><p>Usage history · GB</p></div>
-      <section class="grid-2" aria-label="Traffic charts">
-        <article class="card"><div class="card-hd"><h3>Daily traffic · 30 days</h3></div><div class="kpi-sub" id="traffic-coverage"></div><div class="chart-box"><canvas id="chart-daily" role="img" aria-label="Stacked bar chart of daily download and upload traffic. The monthly summary table below provides a text alternative."></canvas></div></article>
-        <article class="card"><div class="card-hd"><h3>Monthly traffic</h3></div><p class="kpi-sub">Current month is in progress · download and upload in GB</p><div class="chart-box"><canvas id="chart-monthly" role="img" aria-label="Stacked bar chart of monthly download and upload traffic; values are available in the monthly summary table."></canvas></div></article>
+      <div class="section-head"><h2>Hardware health</h2><p>Latest router measurements · no historical chart</p></div>
+      <section class="grid-4" aria-label="Hardware metrics">
+        <article class="card kpi-card"><div class="kpi-label">CPU usage</div><div class="kpi-val" id="kpi-cpu">—</div><div class="meter" role="progressbar" id="meter-cpu" aria-label="CPU usage" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><div class="meter-fill cpu" id="fill-cpu"></div></div></article>
+        <article class="card kpi-card"><div class="kpi-label">RAM usage</div><div class="kpi-val" id="kpi-ram">—</div><div class="meter" role="progressbar" id="meter-ram" aria-label="RAM usage" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><div class="meter-fill ram" id="fill-ram"></div></div></article>
+        <article class="card kpi-card"><div class="kpi-label">Temperature</div><div class="kpi-val" id="kpi-temp">—</div><div class="kpi-sub">Measured °C · no arbitrary safety threshold</div></article>
+        <article class="card kpi-card"><div class="kpi-label">Connected clients</div><div class="kpi-val" id="kpi-clients">—</div><div class="kpi-sub" id="kpi-interface">Interface: —</div></article>
       </section>
-      <div class="section-head"><h2>Connectivity & health</h2><p>Last 24 hours and recent samples</p></div>
-      <section class="grid-2" aria-label="Connectivity and hardware charts">
-        <article class="card span-full"><div class="card-hd"><h3>Client connections · last 24 hours</h3></div><p class="kpi-sub" id="connection-summary"></p><div class="chart-box tall"><canvas id="chart-connections" role="img" aria-label="Line chart of 2.4 GHz, 5 GHz, wired, and unknown clients over the past 24 hours."></canvas></div></article>
-        <article class="card"><div class="card-hd"><h3>CPU / RAM / temperature / ping</h3><span id="trend-anomalies" class="badge on">Reboots: 0 · Gaps: 0</span></div><div class="chart-box"><canvas id="chart-hw" role="img" aria-label="Recent CPU, RAM, temperature and ping readings with gaps indicating missing samples or reboots."></canvas></div></article>
-        <article class="card"><div class="card-hd"><h3>Monthly summary</h3></div><div class="table-region" role="region" aria-label="Monthly traffic data" tabindex="0"><table><thead><tr><th scope="col">Month</th><th scope="col">Download (GB)</th><th scope="col">Upload (GB)</th><th scope="col">Total (GB)</th></tr></thead><tbody id="tbl-monthly"><tr><td colspan="4">No data yet</td></tr></tbody></table></div></article>
+      <div class="section-head"><h2>Connected devices</h2><p>Connection type · latest measurement</p></div>
+      <section class="card" aria-label="Client connection distribution">
+        <div class="device-layout">
+          <div><div class="device-total" id="clients-total">—</div><div class="kpi-sub">Connected devices</div></div>
+          <div class="device-main">
+            <div class="device-bar" id="device-bar" role="img" aria-label="Connection distribution is unavailable"></div>
+            <ul class="device-legend" id="device-legend"><li>Waiting for connection data</li></ul>
+            <p class="kpi-sub" id="device-note">Groups indicate connection type, not phone or laptop models.</p>
+          </div>
+        </div>
       </section>
-      <p class="footnote">* Estimated or needs review · Online state is based on the latest sample (within 45 minutes). Missing samples are shown as gaps, not zero traffic.</p>
+      <div class="section-head"><h2>Network traffic</h2><p>Download and upload · GB</p></div>
+      <section class="grid-2" aria-label="Traffic summary">
+        <article class="card kpi-card"><div class="kpi-label">This month</div><div class="kpi-val" id="kpi-month">— GB</div><div class="kpi-sub" id="kpi-month-sub">Awaiting data</div><div class="kpi-sub" id="kpi-month-forecast"></div></article>
+        <article class="card kpi-card"><div class="kpi-label">Today</div><div class="kpi-val" id="kpi-today">— GB</div><div class="kpi-sub" id="kpi-today-sub">Awaiting data</div></article>
+      </section>
+      <section class="grid-2" style="margin-top:14px" aria-label="Traffic charts">
+        <article class="card"><div class="card-hd"><h3>Daily traffic · 30 days</h3></div><div class="kpi-sub" id="traffic-coverage"></div><div class="chart-box"><canvas id="chart-daily" role="img" aria-label="Stacked daily download and upload traffic in GB, with absent days shown as gaps."></canvas></div></article>
+        <article class="card"><div class="card-hd"><h3>Monthly traffic</h3></div><p class="kpi-sub">The current month is still in progress.</p><div class="chart-box"><canvas id="chart-monthly" role="img" aria-label="Stacked monthly download and upload traffic in GB; exact totals are listed below."></canvas></div></article>
+      </section>
+      <div class="section-head"><h2>Monthly summary</h2><p>Exact recorded traffic</p></div>
+      <section class="card"><div class="table-region" role="region" aria-label="Monthly traffic data" tabindex="0"><table><thead><tr><th scope="col">Month</th><th scope="col">Download (GB)</th><th scope="col">Upload (GB)</th><th scope="col">Total (GB)</th></tr></thead><tbody id="tbl-monthly"><tr><td colspan="4">No data yet</td></tr></tbody></table></div></section>
+      <details class="details-panel"><summary>System diagnostics</summary><dl class="diagnostic-grid">
+        <div><dt>Last report</dt><dd id="diag-last">—</dd></div>
+        <div><dt>Interface</dt><dd id="diag-iface">—</dd></div>
+        <div><dt>Reboots in recent samples</dt><dd id="diag-reboots">—</dd></div>
+        <div><dt>Sampling gaps over 15 min</dt><dd id="diag-gaps">—</dd></div>
+        <div><dt>Unverified samples</dt><dd id="diag-unverified">—</dd></div>
+        <div><dt>Estimated or flagged days</dt><dd id="diag-baselines">—</dd></div>
+      </dl><p class="kpi-sub">Reboots and reporting gaps are inferred from recent samples, not proof of an internet outage.</p></details>
+      <p class="footnote">* Estimated or needs review · Reporting status uses the latest sample (within 45 minutes), not a direct internet reachability check. Missing traffic samples are not treated as zero.</p>
     </main>
   </div>
   <script>
@@ -146,37 +189,73 @@
       return { average: average, projected: average * days, count: complete.length };
     }
 
-    function renderConnectionHistory(entries) {
-      var ping = [], labels = [], series = [[], [], [], []], gaps = 0;
-      var names = ['2.4 GHz', '5 GHz', 'Wired', 'Unknown'];
-      var colors = ['#38bdf8', '#a78bfa', '#34d399', '#f59e0b'];
-      entries.forEach(function(entry, index) {
-        if (index > 0 && entry.ts - entries[index - 1].ts > 900) {
-          gaps++;
-          labels.push('GAP');
-          series.forEach(function(values) { values.push(null); });
-        }
-        labels.push(entry.time);
-        if (typeof entry.ping_ms === 'number' && Number.isFinite(entry.ping_ms)) ping.push(entry.ping_ms);
-        var bands = /^\d+\/\d+\/\d+\/\d+$/.test(entry.clients_band) ? entry.clients_band.split('/') : null;
-        series.forEach(function(values, i) { values.push(bands ? Number(bands[i]) : null); });
-      });
-      ping.sort(function(a, b) { return a - b; });
-      var summary = 'Ping: no samples';
-      if (ping.length) {
-        var middle = Math.floor(ping.length / 2);
-        var median = ping.length % 2 ? ping[middle] : (ping[middle - 1] + ping[middle]) / 2;
-        summary = 'Ping median: ' + median + ' ms · P95: ' + ping[Math.ceil(ping.length * 0.95) - 1] +
-          ' ms (' + ping.length + ' samples)';
+    function updatePercent(id, value) {
+      var number = Number(value), valid = value !== null && value !== '' && Number.isFinite(number) && number >= 0;
+      document.getElementById('kpi-' + id).textContent = valid ? number.toFixed(0) + '%' : '—';
+      var meter = document.getElementById('meter-' + id);
+      var pct = valid ? Math.min(100, number) : 0;
+      document.getElementById('fill-' + id).style.width = pct + '%';
+      meter.setAttribute('aria-valuenow', valid ? String(pct) : '0');
+      meter.setAttribute('aria-valuetext', valid ? number.toFixed(0) + ' percent' : 'No data');
+    }
+
+    function renderClientDistribution(latest) {
+      var total = Number(latest.clients);
+      var knownTotal = Number.isFinite(total) && total >= 0 ? Math.round(total) : null;
+      document.getElementById('kpi-clients').textContent = knownTotal === null ? '—' : String(knownTotal);
+      document.getElementById('clients-total').textContent = knownTotal === null ? '—' : String(knownTotal);
+      var raw = typeof latest.clients_band === 'string' ? latest.clients_band.trim() : '';
+      var match = /^(\d+)\/(\d+)\/(\d+)\/(\d+)$/.exec(raw);
+      var bar = document.getElementById('device-bar'), legend = document.getElementById('device-legend');
+      bar.textContent = ''; legend.textContent = '';
+      if (!match) {
+        bar.setAttribute('aria-label', 'Connection breakdown not available');
+        var empty = document.createElement('li'); empty.textContent = 'Connection breakdown unavailable';
+        legend.appendChild(empty);
+        return;
       }
-      document.getElementById('connection-summary').textContent = summary + ' · Gaps (>15 min): ' + gaps;
-      new Chart(document.getElementById('chart-connections'), {
-        type: 'line',
-        data: { labels: labels, datasets: names.map(function(name, i) {
-          return { label: name, data: series[i], borderColor: colors[i], pointRadius: 0, spanGaps: false };
-        }) },
-        options: { responsive: true, scales: { y: { beginAtZero: true, ticks: { precision: 0 } } } }
+      var counts = match.slice(1).map(Number);
+      var sum = counts.reduce(function(a,b) { return a + b; }, 0);
+      var types = ['Wi-Fi 2.4 GHz', 'Wi-Fi 5 GHz', 'Wired (LAN)', 'Unknown'];
+      var colors = ['#38bdf8','#a78bfa','#34d399','#fbbf24'];
+      var descriptions = [];
+      types.forEach(function(name, i) {
+        var pct = sum ? counts[i] / sum * 100 : 0;
+        descriptions.push(name + ': ' + counts[i] + ' (' + pct.toFixed(1) + '%)');
+        if (counts[i] > 0) {
+          var segment = document.createElement('span');
+          segment.className = 'device-segment'; segment.style.flex = String(counts[i]);
+          segment.style.backgroundColor = colors[i]; segment.title = descriptions[i];
+          bar.appendChild(segment);
+        }
+        var item = document.createElement('li'), swatch = document.createElement('span');
+        swatch.className = 'swatch'; swatch.style.backgroundColor = colors[i];
+        swatch.setAttribute('aria-hidden', 'true');
+        item.appendChild(swatch); item.appendChild(document.createTextNode(descriptions[i]));
+        legend.appendChild(item);
       });
+      bar.setAttribute('aria-label', 'Connection types: ' + descriptions.join(', '));
+      var note = document.getElementById('device-note');
+      note.textContent = knownTotal !== null && knownTotal !== sum
+        ? 'Breakdown totals ' + sum + ' devices; overall client count reports ' + knownTotal + '. Measurements may differ.'
+        : 'Groups indicate connection type, not device model.';
+    }
+
+    function renderDiagnostics(data, latest, approxDays) {
+      document.getElementById('diag-unverified').textContent = String(Number(data.unverifiedCount) || 0);
+      document.getElementById('diag-baselines').textContent = String(approxDays.length);
+      if (!latest) return;
+      document.getElementById('diag-last').textContent = latest.iso || '—';
+      document.getElementById('diag-iface').textContent = latest.iface || '—';
+      var rows = (data.rawTrend || []).filter(function(x) { return !x.compacted; }).slice().sort(function(a,b) { return a.ts-b.ts; });
+      var reboots = 0, gaps = 0;
+      for (var j = 1; j < rows.length; j++) {
+        var prev = rows[j-1], cur = rows[j];
+        if ((cur.boot_id && prev.boot_id && cur.boot_id !== prev.boot_id) || cur.uptime < prev.uptime) reboots++;
+        if (cur.ts - prev.ts > 900) gaps++;
+      }
+      document.getElementById('diag-reboots').textContent = String(reboots);
+      document.getElementById('diag-gaps').textContent = String(gaps);
     }
 
     (function render() {
@@ -192,23 +271,17 @@
       if (l) {
         badge.textContent = (l.online ? 'ONLINE' : 'OFFLINE') + ' · Last seen ' + l.age_min + 'm ago (' + l.iso + ')';
         badge.className = 'badge ' + (l.online ? 'on' : 'off');
-        document.getElementById('kpi-hw').textContent = l.cpu + '% · ' + l.ram_pct + '% · ' + l.temp_c + '°C';
-        document.getElementById('kpi-hw-sub').textContent = 'Clients: ' + l.clients + ' · Iface: ' + l.iface;
-        document.getElementById('kpi-wan').textContent = l.wan_ip || 'N/A';
-        document.getElementById('kpi-uptime').textContent = 'Uptime: ' + fmtUptime(l.uptime);
-        var link = document.getElementById('kpi-link-badge');
-        link.textContent = 'WAN link: ' + (l.wan_speed === 'down' ? 'Down' :
-          (typeof l.wan_speed === 'number' ? l.wan_speed + ' Mbps' : 'Unknown'));
-        link.className = 'badge ' + (l.wan_speed >= 1000 ? 'on' :
-          (l.wan_speed === 'down' ? 'off' : (l.wan_speed ? 'warn' : '')));
-        document.getElementById('kpi-ping').textContent = 'Ping: ' +
-          (typeof l.ping_ms === 'number' ? l.ping_ms + ' ms' : 'Unavailable');
-        var bands = (l.clients_band || '').split('/');
-        if (bands.length === 4) {
-          document.getElementById('kpi-client-bands').textContent =
-            'Clients: ' + bands[0] + ' 2.4 GHz · ' + bands[1] + ' 5 GHz · ' +
-            bands[2] + ' wired · ' + bands[3] + ' unknown';
-        }
+        updatePercent('cpu', l.cpu);
+        updatePercent('ram', l.ram_pct);
+        var temp = Number(l.temp_c);
+        document.getElementById('kpi-temp').textContent = l.temp_c !== '' && l.temp_c != null && Number.isFinite(temp) ? temp.toFixed(1) + '°C' : '—';
+        document.getElementById('kpi-interface').textContent = 'Interface: ' + (l.iface || '—');
+        document.getElementById('kpi-wan').textContent = l.wan_ip || '—';
+        document.getElementById('kpi-uptime').textContent = fmtUptime(l.uptime);
+        document.getElementById('kpi-link').textContent = l.wan_speed === 'down' ? 'Down' :
+          (typeof l.wan_speed === 'number' ? l.wan_speed + ' Mbps' : 'Unknown');
+        document.getElementById('kpi-ping').textContent = typeof l.ping_ms === 'number' && Number.isFinite(l.ping_ms) ? l.ping_ms + ' ms' : 'Unavailable';
+        renderClientDistribution(l);
       } else {
         badge.textContent = 'WAITING FOR FIRST SYNC';
         badge.className = 'badge warn';
@@ -259,56 +332,7 @@
         ' days without data · * Estimated or needs review';
       renderTrafficChart('chart-daily', days.labels, days.entries);
       renderTrafficChart('chart-monthly', mList.map(function(x) { return x.month + (x.month === month ? ' *' : ''); }), mList);
-      renderConnectionHistory(DATA.connectionTrend || DATA.rawTrend || []);
-
-      // Exclude compacted=1 daily-rollup rows from hardware point-in-time trend; insert null breaks on >15m gaps or reboots
-      var trend = (DATA.rawTrend || []).filter(function(x) { return !x.compacted; }).sort(function(a, b) { return a.ts - b.ts; });
-      var labels = [], cpuArr = [], ramArr = [], tempArr = [], pingArr = [];
-      var reboots = 0, gaps = 0;
-      for (var j = 0; j < trend.length; j++) {
-        var cur = trend[j];
-        if (j > 0) {
-          var prev = trend[j - 1];
-          var isReboot = (cur.boot_id && prev.boot_id && cur.boot_id !== prev.boot_id) || (cur.uptime < prev.uptime);
-          var isGap = (cur.ts - prev.ts) > 900;
-          if (isReboot) reboots++;
-          if (isGap) gaps++;
-          if (isReboot || isGap) {
-            labels.push(isReboot ? 'REBOOT' : 'GAP');
-            cpuArr.push(null);
-            ramArr.push(null);
-            tempArr.push(null);
-            pingArr.push(null);
-          }
-        }
-        labels.push(cur.time);
-        cpuArr.push(cur.cpu);
-        ramArr.push(cur.ram);
-        tempArr.push(cur.temp);
-        pingArr.push(typeof cur.ping_ms === 'number' ? cur.ping_ms : null);
-      }
-
-      var unv = Number(DATA.unverifiedCount) || 0;
-      var anomEl = document.getElementById('trend-anomalies');
-      var anomTxt = 'Reboots: ' + reboots + ' · Gaps (>15m): ' + gaps;
-      if (approxDays.length > 0) anomTxt += ' · Baseline days (*): ' + approxDays.length;
-      if (unv > 0) anomTxt += ' · Unverified rows: ' + unv;
-      anomEl.textContent = anomTxt;
-      anomEl.className = 'badge ' + ((reboots > 0 || gaps > 0 || unv > 0) ? 'warn' : 'on');
-
-      new Chart(document.getElementById('chart-hw'), {
-        type: 'line',
-        data: {
-          labels: labels,
-          datasets: [
-            { label: 'CPU %',   data: cpuArr,  borderColor: '#38bdf8', tension: 0.25, spanGaps: false },
-            { label: 'RAM %',   data: ramArr,  borderColor: '#a78bfa', tension: 0.25, spanGaps: false },
-            { label: 'Temp °C', data: tempArr, borderColor: '#f59e0b', tension: 0.25, spanGaps: false },
-            { label: 'Ping ms', data: pingArr, borderColor: '#34d399', spanGaps: false, yAxisID: 'ping' }
-          ]
-        },
-        options: { responsive: true, scales: { y: { position: 'left' }, ping: { axis: 'y', position: 'right', grid: { drawOnChartArea: false } } } }
-      });
+      renderDiagnostics(DATA, l, approxDays);
     })();
   </script>
 </body>
