@@ -126,9 +126,12 @@ function refreshCr8806Dashboard() {
       }
     });
     dashboard.getRange('B5').setValue(latest ? (Date.now() / 1000 - Number(latest[2]) <= 2700 ? 'REPORTING' : 'NO RECENT DATA') : 'NO RECENT DATA');
-    dashboard.getRange('D5').setValue(latest ? String(latest[13] || '—') : '—');
-    dashboard.getRange('F5').setValue(latest ? (latest[16] === 'down' ? 'Down' : (latest[16] === '' ? 'Unknown' : latest[16] + ' Mbps')) : '—');
-    dashboard.getRange('H5').setValue(latest && latest[17] !== '' ? latest[17] + ' ms' : '—');
+    dashboard.getRange('D5').setValue(latest && latest[17] !== '' ? latest[17] + ' ms' : '—');
+    const uptime = latest ? Number(latest[11]) : NaN;
+    dashboard.getRange('F5').setValue(Number.isFinite(uptime) && uptime >= 0
+      ? Math.floor(uptime / 86400) + 'd ' + Math.floor((uptime % 86400) / 3600) + 'h ' + Math.floor((uptime % 3600) / 60) + 'm'
+      : '—');
+    dashboard.getRange('H5').setValue(latest ? sheetDateText_(latest[3], 'yyyy-MM-dd HH:mm:ss') : '—');
     dashboard.getRange('B9').setValue(latest ? Number(latest[8]) : '');
     dashboard.getRange('D9').setValue(latest ? Number(latest[9]) : '');
     dashboard.getRange('F9').setValue(latest && latest[10] !== '' ? Number(latest[10]) : '');
@@ -162,7 +165,7 @@ function buildCr8806Dashboard_(ss) {
   sheet.getRange('A1:I2').setBackground('#0d1b2b').setFontColor('#ffffff');
   sheet.getRange('B1:H2').merge().setValue('CR8806  |  NETWORK OVERVIEW')
     .setFontSize(18).setFontWeight('bold').setVerticalAlignment('middle');
-  const sections = [{row:4,title:'ROUTER STATUS',labels:['Status','WAN IP','WAN link','Ping']},
+  const sections = [{row:4,title:'ROUTER STATUS',labels:['Status','Ping','Uptime','Last report']},
     {row:8,title:'HARDWARE HEALTH',labels:['CPU %','RAM %','Temp °C','Clients']},
     {row:12,title:'CONNECTION TYPES',labels:['2.4 GHz','5 GHz','LAN','Unknown','Unclassified']},
     {row:16,title:'TRAFFIC / LAST SAMPLE',labels:['Latest daily GB','Latest monthly GB','Last sample']}];
