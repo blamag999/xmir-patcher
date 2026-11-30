@@ -108,6 +108,37 @@
     @media(max-width:390px){.grid-3{grid-template-columns:repeat(3,minmax(0,1fr))}.grid-3 .kpi-label{font-size:10px}.header-status .status-value{font-size:12px}}
     @media(max-width:1050px){.grid-4{grid-template-columns:repeat(2,minmax(0,1fr))}}
     @media(max-width:700px){.wrap{padding:18px 14px 40px}.hd{gap:12px}.header-status{align-items:flex-start;text-align:left}.grid-4,.grid-2{grid-template-columns:minmax(0,1fr)}.card{padding:16px}.status-strip{padding:14px}.status-sep{display:none}.status-item{width:calc(50% - 8px)}.diagnostic-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.section-head{align-items:flex-start;flex-direction:column;gap:2px}.chart-box{height:240px}.badge{max-width:100%}}
+    /* Five-card monitoring layout: detail visualizations are opt-in. */
+    .dashboard-layout{display:grid;grid-template-rows:auto auto auto;gap:10px}
+    .grid-5{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:10px}
+    .grid-5 .kpi-card{min-width:0;padding:12px 14px}
+    .grid-5 .kpi-val{font-size:clamp(20px,2.15vw,29px)}
+    .grid-5 .kpi-sub{font-size:11px;line-height:1.35;overflow-wrap:anywhere}
+    .grid-5 .meter{margin-top:9px}
+    .grid-5 .kpi-label{font-size:11px;letter-spacing:.03em}
+    .warning-line{display:none;align-items:center;gap:8px;margin:0;border:1px solid #927034;
+      border-radius:10px;background:#46341c;color:var(--warning);font-size:12px;padding:8px 12px}
+    .warning-line.active{display:flex}
+    .traffic-details{padding:0 14px}
+    .traffic-details summary{display:flex;align-items:center;justify-content:space-between;gap:12px;cursor:pointer;
+      min-height:46px;font-size:14px;font-weight:700;list-style:none}
+    .traffic-details summary::-webkit-details-marker{display:none}
+    .traffic-details summary::after{content:'▾';font-size:18px;color:var(--accent)}
+    .traffic-details[open] summary::after{content:'▴'}
+    .traffic-detail-content{border-top:1px solid var(--border);padding:12px 0 16px}
+    .traffic-detail-content .grid-2{margin-bottom:12px}
+    .traffic-detail-content .chart-box{height:240px;min-height:180px}
+    .traffic-detail-content .table-region{max-height:270px}
+    .footnote{margin:0}
+    @media(max-width:1050px){.grid-5{grid-template-columns:repeat(3,minmax(0,1fr))}}
+    @media(max-width:700px){
+      .grid-5{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+      .grid-5 .kpi-card{padding:11px}
+      .grid-5 .kpi-val{font-size:24px}
+      .traffic-details{padding:0 12px}
+      .traffic-detail-content .grid-2{grid-template-columns:1fr}
+    }
+    @media(min-width:701px) and (max-width:1050px){.grid-5 .kpi-card{min-height:88px}}
     @media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}}
   </style>
 </head>
@@ -126,7 +157,7 @@
       </div>
     </header>
     <main id="main" class="dashboard-layout">
-      <section class="grid-3" aria-label="Hardware health">
+      <section class="grid-5" aria-label="Router health and traffic summary">
         <article class="card kpi-card">
           <div class="kpi-label">CPU</div><div class="kpi-val" id="kpi-cpu">—</div>
           <div class="meter" role="progressbar" id="meter-cpu" aria-label="CPU usage" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><div class="meter-fill cpu" id="fill-cpu"></div></div>
@@ -137,28 +168,21 @@
         </article>
         <article class="card kpi-card">
           <div class="kpi-label">Temperature</div><div class="kpi-val" id="kpi-temp">—</div>
-          <div class="kpi-sub">°C · most recent sample</div>
+          <div class="kpi-sub">Most recent reading (°C)</div>
         </article>
-      </section>
-      <section class="grid-2" aria-label="Traffic totals">
-        <article class="card kpi-card"><div class="kpi-label">Today</div><div class="kpi-val" id="kpi-today">— GB</div><div class="kpi-sub" id="kpi-today-sub">Awaiting data</div></article>
-        <article class="card kpi-card"><div class="kpi-label">This month</div><div class="kpi-val" id="kpi-month">— GB</div><div class="kpi-sub" id="kpi-month-sub">Awaiting data</div><div class="kpi-sub" id="kpi-month-forecast"></div></article>
-      </section>
-      <section class="grid-2" aria-label="Network traffic charts">
-        <article class="card chart-panel">
-          <div class="card-hd"><h3>Daily traffic · 30 days</h3></div>
-          <div class="kpi-sub" id="traffic-coverage"></div>
-          <div class="chart-box"><canvas id="chart-daily" role="img" aria-label="Stacked daily download and upload traffic in GB; missing dates are not zero."></canvas></div>
+        <article class="card kpi-card">
+          <div class="kpi-label">Today</div><div class="kpi-val" id="kpi-today">— GB</div>
+          <div class="kpi-sub" id="kpi-today-sub">Awaiting data</div>
         </article>
-        <article class="card chart-panel">
-          <div class="card-hd"><h3>Monthly traffic</h3></div>
-          <div class="kpi-sub">The current month is still in progress.</div>
-          <div class="chart-box"><canvas id="chart-monthly" role="img" aria-label="Stacked monthly download and upload traffic in GB; exact totals in monthly summary."></canvas></div>
+        <article class="card kpi-card">
+          <div class="kpi-label">This month</div><div class="kpi-val" id="kpi-month">— GB</div>
+          <div class="kpi-sub" id="kpi-month-sub">Awaiting data</div>
+          <div class="kpi-sub" id="kpi-month-forecast"></div>
         </article>
       </section>
       <section class="card device-card" aria-label="Connected devices by connection type">
         <div class="device-layout">
-          <div><div class="device-total" id="clients-total">—</div><div class="kpi-sub">Clients</div></div>
+          <div><div class="device-total" id="clients-total">—</div><div class="kpi-sub">Connected devices</div></div>
           <div class="device-main">
             <div class="device-bar" id="device-bar" role="img" aria-label="Connection distribution unavailable"></div>
             <ul class="device-legend" id="device-legend"><li>Waiting for connection data</li></ul>
@@ -166,31 +190,28 @@
           </div>
         </div>
       </section>
-      <div class="detail-row" aria-label="Optional detailed reports">
-        <details class="details-panel">
-          <summary>Monthly summary</summary>
-          <div class="detail-content">
-            <div class="table-region" role="region" aria-label="Monthly traffic data" tabindex="0">
-              <table><thead><tr><th scope="col">Month</th><th scope="col">Download (GB)</th><th scope="col">Upload (GB)</th><th scope="col">Total (GB)</th></tr></thead>
+      <div id="system-alert" class="warning-line" role="status" aria-live="polite"></div>
+      <details class="details-panel traffic-details" id="traffic-details">
+        <summary>Traffic details <span class="kpi-sub">Daily / Monthly charts &amp; summary table</span></summary>
+        <div class="traffic-detail-content">
+          <section class="grid-2" aria-label="Traffic charts">
+            <article class="card chart-panel">
+              <div class="card-hd"><h3>Daily traffic · 30 days</h3></div>
+              <div class="kpi-sub" id="traffic-coverage"></div>
+              <div class="chart-box"><canvas id="chart-daily" role="img" aria-label="Daily download and upload in GB, with missing dates shown as gaps."></canvas></div>
+            </article>
+            <article class="card chart-panel">
+              <div class="card-hd"><h3>Monthly traffic</h3></div>
+              <div class="kpi-sub">Current month is still in progress.</div>
+              <div class="chart-box"><canvas id="chart-monthly" role="img" aria-label="Monthly download and upload in GB; exact totals in table."></canvas></div>
+            </article>
+          </section>
+          <div class="table-region" role="region" aria-label="Monthly traffic data" tabindex="0">
+            <table><thead><tr><th scope="col">Month</th><th scope="col">Download (GB)</th><th scope="col">Upload (GB)</th><th scope="col">Total (GB)</th></tr></thead>
               <tbody id="tbl-monthly"><tr><td colspan="4">No data yet</td></tr></tbody></table>
-            </div>
           </div>
-        </details>
-        <details class="details-panel">
-          <summary>System diagnostics</summary>
-          <div class="detail-content">
-            <dl class="diagnostic-grid">
-              <div><dt>Last report</dt><dd id="diag-last">—</dd></div>
-              <div><dt>Interface</dt><dd id="diag-iface">—</dd></div>
-              <div><dt>Reboots in recent samples</dt><dd id="diag-reboots">—</dd></div>
-              <div><dt>Sampling gaps over 15 min</dt><dd id="diag-gaps">—</dd></div>
-              <div><dt>Unverified samples</dt><dd id="diag-unverified">—</dd></div>
-              <div><dt>Estimated or flagged days</dt><dd id="diag-baselines">—</dd></div>
-            </dl>
-            <p class="kpi-sub">Sampling gaps do not prove an Internet outage.</p>
-          </div>
-        </details>
-      </div>
+        </div>
+      </details>
       <p class="footnote">* Estimated or needs review · Reporting status uses the latest sample (within 45 minutes), not a direct internet reachability check. Missing traffic samples are not treated as zero.</p>
     </main>
   </div>
@@ -356,31 +377,26 @@
       }
     }
 
-    function renderDiagnostics(data, latest, approxDays) {
-      document.getElementById('diag-unverified').textContent = String(Number(data.unverifiedCount) || 0);
-      document.getElementById('diag-baselines').textContent = String(approxDays.length);
-      if (!latest) return;
-      document.getElementById('diag-last').textContent = latest.iso || '—';
-      document.getElementById('diag-iface').textContent = latest.iface || '—';
-      var rows = (data.rawTrend || []).filter(function(x) { return !x.compacted; }).slice().sort(function(a,b) { return a.ts-b.ts; });
+    function showSystemWarnings(data) {
+      var events = [], rows = (data.rawTrend || []).filter(function(x) { return !x.compacted; })
+        .slice().sort(function(a,b) { return a.ts - b.ts; });
       var reboots = 0, gaps = 0;
       for (var j = 1; j < rows.length; j++) {
         var prev = rows[j-1], cur = rows[j];
-        if ((cur.boot_id && prev.boot_id && cur.boot_id !== prev.boot_id) || cur.uptime < prev.uptime) reboots++;
+        if ((cur.boot_id && prev.boot_id && cur.boot_id !== prev.boot_id) ||
+            (Number.isFinite(cur.uptime) && Number.isFinite(prev.uptime) && cur.uptime < prev.uptime)) reboots++;
         if (cur.ts - prev.ts > 900) gaps++;
       }
-      document.getElementById('diag-reboots').textContent = String(reboots);
-      document.getElementById('diag-gaps').textContent = String(gaps);
+      if (reboots) events.push(reboots + ' observed reboot' + (reboots === 1 ? '' : 's'));
+      if (gaps) events.push(gaps + ' reporting gap' + (gaps === 1 ? '' : 's') + ' over 15 min');
+      var unverified = Number(data.unverifiedCount) || 0;
+      if (unverified) events.push(unverified + ' unverified sample' + (unverified === 1 ? '' : 's'));
+      var alert = document.getElementById('system-alert');
+      alert.textContent = events.length ? 'Attention · ' + events.join(' · ') : '';
+      alert.className = events.length ? 'warning-line active' : 'warning-line';
     }
 
     (function render() {
-      if (typeof Chart === 'undefined') {
-        document.querySelectorAll('.chart-box').forEach(function(box) {
-          box.textContent = 'Charts are unavailable. Please check your network and reload.';
-          box.className += ' chart-fallback';
-        });
-        window.Chart = function() {};
-      }
       var l = DATA.latest;
       var badge = document.getElementById('status-badge');
       if (l) {
@@ -441,9 +457,31 @@
       var missing = days.entries.filter(function(entry) { return !entry; }).length;
       document.getElementById('traffic-coverage').textContent = missing +
         ' days without data · * Estimated or needs review';
-      renderTrafficChart('chart-daily', days.labels, days.entries);
-      renderTrafficChart('chart-monthly', mList.map(function(x) { return x.month + (x.month === month ? ' *' : ''); }), mList);
-      renderDiagnostics(DATA, l, approxDays);
+      showSystemWarnings(DATA);
+      var trafficPanel = document.getElementById('traffic-details');
+      var chartsReady = false;
+      function showTrafficCharts() {
+        if (!trafficPanel.open || chartsReady) return;
+        if (typeof Chart === 'undefined') {
+          document.querySelectorAll('.chart-box').forEach(function(box) {
+            box.textContent = 'Charts unavailable. Check your network and reload.';
+            box.className += ' chart-fallback';
+          });
+          chartsReady = true;
+          return;
+        }
+        // Defer until the details element has become visible and acquired width.
+        requestAnimationFrame(function() {
+          if (!trafficPanel.open || chartsReady) return;
+          renderTrafficChart('chart-daily', days.labels, days.entries);
+          renderTrafficChart('chart-monthly', mList.map(function(x) {
+            return x.month + (x.month === month ? ' *' : '');
+          }), mList);
+          chartsReady = true;
+        });
+      }
+      trafficPanel.addEventListener('toggle', showTrafficCharts);
+      showTrafficCharts();
     })();
   </script>
 </body>
