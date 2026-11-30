@@ -256,7 +256,12 @@ function buildCr8806Details_(ss, details) {
     '=HYPERLINK("#gid=' + main.getSheetId() + '";"◂ Back to overview")');
   addCr8806TrafficChart_(ss, details, 'DailySummary', 'Daily traffic', 'B5');
   addCr8806TrafficChart_(ss, details, 'MonthlySummary', 'Monthly traffic', 'J5');
-  details.getRange('B24').setValue('Monthly totals are available in MonthlySummary.');
+  details.getRange('B22').setValue('MONTHLY SUMMARY').setFontWeight('bold');
+  details.getRange('B24').setFormula(
+    '=IFERROR(QUERY(MonthlySummary!A:F;"select A,D,E,F where A is not null";1);"")');
+  details.getRange('B24:E24').setFontWeight('bold').setBackground('#1e3a5a')
+    .setFontColor('#ffffff');
+  details.getRange('C25:E100').setNumberFormat('0.00 "GB"');
 }
 
 function addCr8806TrafficChart_(ss, dashboard, sourceName, title, anchor) {
