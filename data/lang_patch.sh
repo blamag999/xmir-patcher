@@ -16,7 +16,7 @@ MIRROR2_DIR=/tmp/_usr_lib_lua_luci
 SYNCOBJECT2=$MIRROR2_DIR.sync
 
 
-if [ `find $DIR_PATCH -maxdepth 1 -name 'base.*.lmo' | wc -l` -eq 0 ]; then
+if [ ! -f "$DIR_PATCH/base.en.lmo" ] && [ ! -f "$TARGET2_DIR/i18n/base.en.lmo" ]; then
 	return 0
 fi
 
@@ -62,7 +62,7 @@ if [ ! -f $MIRROR2_DIR/i18n.lua ]; then
 	return 1  # error
 fi
 
-cp -f $DIR_PATCH/base.*.lmo /usr/lib/lua/luci/i18n/
+[ ! -f "$DIR_PATCH/base.en.lmo" ] || cp -f "$DIR_PATCH/base.en.lmo" /usr/lib/lua/luci/i18n/
 
 # unlock WEB lang menu
 sed -i 's/ and features\["system"\]\["i18n"\] == "1" //' /usr/lib/lua/luci/view/web/inc/sysinfo.htm
