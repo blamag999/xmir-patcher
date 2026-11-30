@@ -12,6 +12,7 @@ const HEALTH_HEADERS = ['date', 'samples', 'cpu_avg_pct', 'cpu_max_pct',
 function onOpen() {
   SpreadsheetApp.getUi().createMenu('CR8806 Dashboard')
     .addItem('Create / open Dashboard', 'setupCr8806Dashboard')
+    .addItem('Open traffic details', 'openCr8806TrafficDetails')
     .addItem('Refresh dashboard', 'refreshCr8806Dashboard')
     .addItem('Enable 15-minute refresh', 'enableCr8806Refresh')
     .addItem('Disable automatic refresh', 'disableCr8806Refresh')
@@ -21,10 +22,17 @@ function onOpen() {
 function setupCr8806Dashboard() {
   const ss = SpreadsheetApp.getActiveSpreadsheet();
   if (!ss.getSheetByName('Dashboard')) ss.insertSheet('Dashboard', 0);
+  if (!ss.getSheetByName('DashboardDetails')) ss.insertSheet('DashboardDetails');
   ensureHealthSummarySheet_(ss);
   buildCr8806Dashboard_(ss);
   refreshCr8806Dashboard();
   ss.setActiveSheet(ss.getSheetByName('Dashboard'));
+}
+
+function openCr8806TrafficDetails() {
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  const details = ss.getSheetByName('DashboardDetails');
+  if (details) ss.setActiveSheet(details);
 }
 
 function enableCr8806Refresh() {
@@ -97,16 +105,11 @@ function refreshCr8806Dashboard() {
     const dashboard = ss.getSheetByName('Dashboard');
     if (!dashboard) return; // must explicitly run setup first
     const raw = ss.getSheetByName(RAW_SHEET);
-    if (!raw || raw.getLastRow() < 2) {
-      dashboard.getRange('B5').setValue('No router samples yet');
-      return;
-    }
-    const count = raw.getLastRow() - 1;
-    // Read the 7-day retention window only; never migrate or change raw samples.
-    const rows = raw.getRange(2, 1, count, HEADER_V4.length).getValues();
-    const nonCompacted = rows.filter(r => !Number(r[14]));
-    nonCompacted.sort((a,b) => Number(a[2]) - Number(b[2]));
-    const latest = nonCompacted[nonCompacted.length - 1];
+    const count = raw ? Math.max(0, raw.getLastRow() - 1) : 0;
+    const rows = count ? raw.getRange(2, 1, count, HEADER_V4.length).getValues() : [];
+    const nonCompacted = rows.filter(r => !Number(r[14]))
+      .sort((x,y) => Number(x[2]) - Number(y[2]));
+    const latest = nonCompacted[nonCompacted.length - 1] || null;
     const health = ensureHealthSummarySheet_(ss);
     const grouped = aggregateCr8806Health_(nonCompacted);
     const last = health.getLastRow();
@@ -125,30 +128,57 @@ function refreshCr8806Dashboard() {
         health.appendRow(row);
       }
     });
-    dashboard.getRange('B5').setValue(latest ? (Date.now() / 1000 - Number(latest[2]) <= 2700 ? 'REPORTING' : 'NO RECENT DATA') : 'NO RECENT DATA');
-    dashboard.getRange('D5').setValue(latest && latest[17] !== '' ? latest[17] + ' ms' : '—');
-    const uptime = latest ? Number(latest[11]) : NaN;
-    dashboard.getRange('F5').setValue(Number.isFinite(uptime) && uptime >= 0
-      ? Math.floor(uptime / 86400) + 'd ' + Math.floor((uptime % 86400) / 3600) + 'h ' + Math.floor((uptime % 3600) / 60) + 'm'
-      : '—');
-    dashboard.getRange('H5').setValue(latest ? sheetDateText_(latest[3], 'yyyy-MM-dd HH:mm:ss') : '—');
-    dashboard.getRange('B9').setValue(latest ? Number(latest[8]) : '');
-    dashboard.getRange('D9').setValue(latest ? Number(latest[9]) : '');
-    dashboard.getRange('F9').setValue(latest && latest[10] !== '' ? Number(latest[10]) : '');
-    dashboard.getRange('H9').setValue(latest ? Number(latest[12]) : '');
-    dashboard.getRange('B9:D9').setNumberFormat('0.0');
-    const split = latest ? /^\d+\/\d+\/\d+\/\d+$/.test(String(latest[18] || '')) ?
-      String(latest[18]).split('/').map(Number) : null : null;
-    if (split) {
-      const unclassified = Math.max(0, Number(latest[12]) - split.reduce((a,b)=>a+b,0));
-      dashboard.getRange('B13:F13').setValues([[...split, unclassified]]);
+    const reporting = !!latest && Number.isFinite(Number(latest[2])) &&
+      Date.now() / 1000 - Number(latest[2]) <= 2700;
+    dashboard.getRange('B3').setValue(reporting ? 'REPORTING' : 'NO RECENT DATA');
+    dashboard.getRange('D3').setValue(latest && latest[17] !== '' ? latest[17] + ' ms' : '—');
+    const uptime = latest && latest[11] !== '' ? Number(latest[11]) : NaN;
+    dashboard.getRange('F3').setValue(Number.isFinite(uptime) && uptime >= 0
+      ? Math.floor(uptime / 86400) + 'd ' + Math.floor((uptime % 86400) / 3600) + 'h ' + Math.floor((uptime % 3600) / 60) + 'm' : '—');
+    dashboard.getRange('H3').setValue(latest ? sheetDateText_(latest[3], 'yyyy-MM-dd HH:mm:ss') : '—');
+    dashboard.getRange('B7').setValue(latest && latest[8] !== '' ? Number(latest[8]) : '');
+    dashboard.getRange('D7').setValue(latest && latest[9] !== '' ? Number(latest[9]) : '');
+    dashboard.getRange('F7').setValue(latest && latest[10] !== '' ? Number(latest[10]) : '');
+    dashboard.getRange('H7').setFormula('=IFERROR(ARRAYFORMULA(LOOKUP(2;1/(DailySummary!A2:A<>"");DailySummary!F2:F));"")');
+    dashboard.getRange('J7').setFormula('=IFERROR(ARRAYFORMULA(LOOKUP(2;1/(MonthlySummary!A2:A<>"");MonthlySummary!F2:F));"")');
+    dashboard.getRange('B7:F7').setNumberFormat('0.0');
+    dashboard.getRange('H7:J7').setNumberFormat('0.00 "GB"');
+    const total = latest && latest[12] !== '' ? Number(latest[12]) : NaN;
+    dashboard.getRange('B11').setValue(Number.isFinite(total) && total >= 0 ? total : '—');
+    const band = latest ? String(latest[18] || '') : '';
+    const groups = /^\d+\/\d+\/\d+\/\d+$/.test(band) ? band.split('/').map(Number) : null;
+    if (groups) {
+      const classified = groups.reduce((sum,n) => sum + n, 0);
+      const unclassified = Number.isFinite(total) ? Math.max(0, total - classified) : 0;
+      dashboard.getRange('D11:H11').setValues([[...groups, unclassified]]);
+      dashboard.getRange('B13').setValue('2.4 GHz: ' + groups[0] + '  |  5 GHz: ' + groups[1] +
+        '  |  LAN: ' + groups[2] + '  |  Unknown: ' + groups[3] + '  |  Unclassified: ' + unclassified);
     } else {
-      dashboard.getRange('B13:F13').clearContent();
+      dashboard.getRange('D11:H11').clearContent();
+      dashboard.getRange('B13').setValue('Connection breakdown unavailable');
     }
-    dashboard.getRange('B17').setFormula('=IFERROR(ARRAYFORMULA(LOOKUP(2;1/(DailySummary!A2:A<>"");DailySummary!F2:F));"")');
-    dashboard.getRange('D17').setFormula('=IFERROR(ARRAYFORMULA(LOOKUP(2;1/(MonthlySummary!A2:A<>"");MonthlySummary!F2:F));"")');
-    dashboard.getRange('F17').setValue(latest ? sheetDateText_(latest[3], 'yyyy-MM-dd HH:mm:ss') : '—');
-    dashboard.getRange('B17:D17').setNumberFormat('0.00 "GB"');
+    const alerts = [];
+    if (!reporting) alerts.push('No recent router data');
+    let reboots = 0, gaps = 0;
+    const recent = nonCompacted.slice(-96);
+    for (let i=1; i<recent.length; i++) {
+      const p=recent[i-1], c=recent[i];
+      if ((p[1] && c[1] && p[1] !== c[1]) || Number(c[11]) < Number(p[11])) reboots++;
+      if (Number(c[2]) - Number(p[2]) > 900) gaps++;
+    }
+    if (reboots) alerts.push(reboots + ' observed reboot(s)');
+    if (gaps) alerts.push(gaps + ' sampling gap(s) >15 min');
+    const unverified = ss.getSheetByName(UNVERIFIED_SHEET);
+    const invalidCount = unverified ? Math.max(0, unverified.getLastRow() - 1) : 0;
+    if (invalidCount) alerts.push(invalidCount + ' unverified sample(s)');
+    dashboard.getRange('B15').setValue(alerts.length ? '⚠ ' + alerts.join(' | ') : '✓ No reporting anomalies detected');
+    dashboard.getRange('B15:J15').setBackground(alerts.length ? '#4b3524' : '#14382d')
+      .setFontColor(alerts.length ? '#fde68a' : '#86efac');
+    const detail = ss.getSheetByName('DashboardDetails');
+    if (detail) {
+      detail.getRange('B3').setFormula('=IFERROR(ARRAYFORMULA(LOOKUP(2;1/(DailySummary!A2:A<>"");DailySummary!F2:F));"")');
+      detail.getRange('D3').setFormula('=IFERROR(ARRAYFORMULA(LOOKUP(2;1/(MonthlySummary!A2:A<>"");MonthlySummary!F2:F));"")');
+    }
     SpreadsheetApp.flush();
   } finally {
     lock.releaseLock();
@@ -157,41 +187,82 @@ function refreshCr8806Dashboard() {
 
 function buildCr8806Dashboard_(ss) {
   const sheet = ss.getSheetByName('Dashboard');
-  sheet.getRange('A1:I22').clear({contentsOnly:false});
+  sheet.getCharts().forEach(c => sheet.removeChart(c));
+  sheet.getRange('A1:K65').breakApart();
+  sheet.getRange('A1:K65').clear();
   sheet.setHiddenGridlines(true);
   sheet.setFrozenRows(2);
-  sheet.setColumnWidths(1, 9, 118);
+  sheet.setColumnWidths(1, 11, 112);
+  sheet.setRowHeights(1, 17, 30);
   sheet.setRowHeight(1, 44);
-  sheet.getRange('A1:I2').setBackground('#0d1b2b').setFontColor('#ffffff');
-  sheet.getRange('B1:H2').merge().setValue('CR8806  |  NETWORK OVERVIEW')
-    .setFontSize(18).setFontWeight('bold').setVerticalAlignment('middle');
-  const sections = [{row:4,title:'ROUTER STATUS',labels:['Status','Ping','Uptime','Last report']},
-    {row:8,title:'HARDWARE HEALTH',labels:['CPU %','RAM %','Temp °C','Clients']},
-    {row:12,title:'CONNECTION TYPES',labels:['2.4 GHz','5 GHz','LAN','Unknown','Unclassified']},
-    {row:16,title:'TRAFFIC / LAST SAMPLE',labels:['Latest daily GB','Latest monthly GB','Last sample']}];
-  sections.forEach(group => {
-    sheet.getRange(group.row-1,2,1,7).merge().setValue(group.title)
-      .setBackground('#1e3a5a').setFontColor('#ffffff').setFontWeight('bold');
-    const cols = group.row === 12 ? [2,3,4,5,6] : group.row === 16 ? [2,4,6] : [2,4,6,8];
-    cols.forEach((col,i) => {
-      sheet.getRange(group.row, col).setValue(group.labels[i])
-        .setFontWeight('bold').setFontColor('#456078');
-      sheet.getRange(group.row+1,col).setFontSize(16).setFontWeight('bold');
-    });
+  sheet.setRowHeight(7, 48);
+  sheet.setRowHeight(11, 46);
+  sheet.setRowHeight(15, 36);
+  sheet.getRange('A1:K17').setBackground('#0a1020').setFontColor('#e9f2ff');
+  sheet.getRange('B1:J1').merge().setValue('CR8806  |  NETWORK OVERVIEW')
+    .setFontSize(18).setFontWeight('bold').setBackground('#16324f');
+  [['B2','STATUS'],['D2','PING'],['F2','UPTIME'],['H2','LAST REPORT']].forEach(([cell,label]) =>
+    sheet.getRange(cell).setValue(label).setFontSize(10).setFontColor('#91a8c2'));
+  ['B3:C3','D3:E3','F3:G3','H3:J3'].forEach(addr => sheet.getRange(addr).merge()
+    .setBackground('#17263b').setFontSize(12).setFontWeight('bold'));
+  sheet.getRange('B5:J5').merge().setValue('ROUTER HEALTH  /  TRAFFIC TOTALS')
+    .setFontSize(11).setFontColor('#91a8c2');
+  const tiles = [
+    ['B6:C6','B7:C7','CPU'],
+    ['D6:E6','D7:E7','RAM'],
+    ['F6:G6','F7:G7','TEMP °C'],
+    ['H6:I6','H7:I7','TODAY (GB)'],
+    ['J6:K6','J7:K7','THIS MONTH (GB)']
+  ];
+  tiles.forEach(([labelCell,valueCell,title]) => {
+    sheet.getRange(labelCell).merge().setValue(title).setFontSize(10)
+      .setFontColor('#b5c6d9').setBackground('#1e3a5a').setFontWeight('bold');
+    sheet.getRange(valueCell).merge().setBackground('#17263b')
+      .setFontColor('#ffffff').setFontWeight('bold').setFontSize(17)
+      .setHorizontalAlignment('center').setVerticalAlignment('middle');
   });
-  sheet.getRange('B20:H21').merge().setValue('Daily and monthly charts below. Detailed health history: HealthDailySummary. The Web App and Looker Studio share this workbook.')
-    .setWrap(true).setFontColor('#64748b');
-  sheet.getCharts().forEach(chart => sheet.removeChart(chart));
-  addCr8806TrafficChart_(ss, sheet, 'DailySummary', 'Daily traffic', 'B24');
-  addCr8806TrafficChart_(ss, sheet, 'MonthlySummary', 'Monthly traffic', 'B43');
+  sheet.getRange('B9:J9').merge().setValue('CONNECTED DEVICES')
+    .setFontSize(11).setFontColor('#91a8c2');
+  sheet.getRange('B10').setValue('TOTAL');
+  [['D10','2.4 GHz'],['E10','5 GHz'],['F10','LAN'],
+   ['G10','UNKNOWN'],['H10','UNCLASSIFIED']].forEach(([cell,label]) =>
+    sheet.getRange(cell).setValue(label).setFontColor('#91a8c2').setFontSize(9));
+  ['B11:C11','D11','E11','F11','G11','H11'].forEach(addr => sheet.getRange(addr).merge()
+    .setBackground('#17263b').setFontWeight('bold').setFontSize(17)
+    .setHorizontalAlignment('center').setVerticalAlignment('middle'));
+  sheet.getRange('B13:J13').merge().setFontSize(11).setFontColor('#b5c6d9');
+  sheet.getRange('B15:J15').merge().setFontSize(11).setFontWeight('bold').setWrap(true);
+  const details = ss.getSheetByName('DashboardDetails');
+  if (details) sheet.getRange('B17:J17').merge().setFormula(
+    '=HYPERLINK("#gid=' + details.getSheetId() + '";"▸ View charts and monthly summary")');
+  sheet.getRange('B17:J17').setFontColor('#60a5fa').setFontSize(13).setFontWeight('bold');
+  if (details) buildCr8806Details_(ss, details);
+}
+
+function buildCr8806Details_(ss, details) {
+  details.getCharts().forEach(c => details.removeChart(c));
+  details.getRange('A1:Q24').breakApart();
+  details.getRange('A1:Q24').clear();
+  details.setHiddenGridlines(true);
+  details.setColumnWidths(1, 17, 105);
+  details.getRange('B1:J1').merge().setValue('CR8806  |  TRAFFIC DETAILS')
+    .setFontSize(17).setFontWeight('bold').setBackground('#16324f').setFontColor('#ffffff');
+  details.getRange('B2').setValue('LATEST DAY (GB)');
+  details.getRange('D2').setValue('LATEST MONTH (GB)');
+  details.getRange('B3').setNumberFormat('0.00 "GB"');
+  details.getRange('D3').setNumberFormat('0.00 "GB"');
+  const main = ss.getSheetByName('Dashboard');
+  if (main) details.getRange('H2:J2').merge().setFormula(
+    '=HYPERLINK("#gid=' + main.getSheetId() + '";"◂ Back to overview")');
+  addCr8806TrafficChart_(ss, details, 'DailySummary', 'Daily traffic', 'B5');
+  addCr8806TrafficChart_(ss, details, 'MonthlySummary', 'Monthly traffic', 'J5');
+  details.getRange('B24').setValue('Monthly totals are available in MonthlySummary.');
 }
 
 function addCr8806TrafficChart_(ss, dashboard, sourceName, title, anchor) {
   const source = ss.getSheetByName(sourceName);
   if (!source || source.getLastRow() < 2) return;
   const size = source.getLastRow();
-  // Column A is the date/month. Columns D/E are rx_gb/tx_gb.
-  // Never graph cumulative byte columns B/C in the same chart.
   const chart = dashboard.newChart()
     .setChartType(Charts.ChartType.COLUMN)
     .addRange(source.getRange(1, 1, size, 1))
@@ -199,8 +270,8 @@ function addCr8806TrafficChart_(ss, dashboard, sourceName, title, anchor) {
     .setNumHeaders(1)
     .setOption('title', title + ' · Download / Upload (GB)')
     .setOption('isStacked', true)
-    .setOption('height', 340)
-    .setOption('width', 850)
+    .setOption('height', 320)
+    .setOption('width', 600)
     .setOption('legend', {position:'top'})
     .setOption('colors', ['#3b82f6','#10b981'])
     .setPosition(dashboard.getRange(anchor).getRow(), dashboard.getRange(anchor).getColumn(), 0, 0)
