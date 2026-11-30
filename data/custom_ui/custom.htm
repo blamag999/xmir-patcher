@@ -230,7 +230,7 @@ body.cp-layout { margin: 0; }
                     <div class="cp-toolbar">
                         <span id="network-settings-state" class="cp-stat-sub" role="status"></span>
                     </div>
-                    <details class="cp-disclosure" id="cp-dns-options">
+                    <details class="cp-disclosure" id="cp-dns-options" open>
                         <summary>Đổi DNS</summary>
                         <div class="cp-detail-body">
                                 <div class="cp-btn-group" style="margin-top:8px;" id="dns-buttons">
@@ -571,7 +571,10 @@ body.cp-layout { margin: 0; }
         deviceLoading = true;
         $('#device-list-status').text('Đang cập nhật…');
         apiCall({ action: 'devices' }, function(err, res) {
-            if (request !== deviceRequest) return;
+            if (request !== deviceRequest || !$('#cp-device-manager').prop('open')) {
+                deviceLoading = false;
+                return;
+            }
             deviceLoading = false;
             if (err || !res || !res.ok) {
                 $('#device-list-status').text((res && res.err) || 'Không cập nhật được thiết bị. Dữ liệu trước đó vẫn được giữ.');
@@ -586,29 +589,6 @@ body.cp-layout { margin: 0; }
             knownDevices = Array.isArray(res.devices) ? res.devices : [];
             haveDeviceList = true;
             renderDevices();
-        });
-    }
-
-    function refreshStockNames() {
-        $.ajax({
-            url: STOCK_DEVICE_URL,
-            dataType: 'json',
-            timeout: 5000,
-            global: false,
-            success: function(res) {
-                if (!res || res.code !== 0 || !Array.isArray(res.list)) return;
-                stockNames = Object.create(null);
-                stockFallbackNames = Object.create(null);
-                res.list.forEach(function(device) {
-                    if (!device || typeof device.mac !== 'string' || typeof device.name !== 'string') return;
-                    var mac = device.mac.toUpperCase().replace(/-/g, ':');
-                    var name = $.trim(device.name);
-                    if (!name || name.toUpperCase() === mac) return;
-                    if (name !== device.oname) stockNames[mac] = name;
-                    else stockFallbackNames[mac] = name;
-                });
-                renderDevices();
-            }
         });
     }
 
@@ -690,99 +670,44 @@ body.cp-layout { margin: 0; }
     var statusInFlight = false;
     var statusPending = false;
     var statusPendingManual = false;
-    var pollDelayMs = 12000;
     var hasValidStatus = false;
     var lastUpdatedAt = null;
     var slowRecheckTimer = null;
-
-    function pageVisible() {
-        return !document.hidden && document.visibilityState !== 'hidden';
-    }
-
-    function scheduleNextPoll() { /* No automatic polling. */ }
-
-    function showOverviewTime() {
-        $('#cp-stale-badge').text(overviewUpdatedAt ? 'Dữ liệu cũ' : 'Chưa lấy được dữ liệu').toggle(overviewFailed);
-        $('#cp-last-updated').text(overviewUpdatedAt ? 'Cập nhật lúc ' + fmtClock(overviewUpdatedAt) : (overviewFailed ? '' : 'Đang cập nhật…'));
-    }
-
-    function refreshOverview(manual) {
-        if (overviewLoading) return;
-        overviewLoading = true;
-        showOverviewTime();
-        apiCall({ action: 'panel_overview' }, function(err, data) {
-            overviewLoading = false;
-            overviewFailed = !!(err || !data || !data.ok);
-            if (overviewFailed) {
-                if (!overviewUpdatedAt) $('#cp-wan-summary, #cp-dns-summary').text('Chưa có dữ liệu');
-                if (manual) toast('Không cập nhật được tổng quan', true);
-            } else {
-                overviewUpdatedAt = new Date();
-                $('#cp-wan-summary').text(data.wan_interface ? 'Có tuyến WAN · ' + data.wan_interface : 'Không thấy tuyến mặc định');
-                $('#cp-dns-summary').text(data.dns || 'Chưa xác định');
-                var month = data.month || {};
-                $('#tr-month-name').text(month.month || '');
-                $('#tr-month-rx').text(month.month ? fmtBytes(month.rx) : '—');
-                $('#tr-month-tx').text(month.month ? fmtBytes(month.tx) : '—');
-                $('#tr-month-total').text(month.month ? fmtBytes((Number(month.rx) || 0) + (Number(month.tx) || 0)) : '—');
-            }
-            showOverviewTime();
-
-        });
-    }
-
+    function pageVisible() { return !document.hidden && document.visibilityState !== 'hidden'; }
     function scheduleSlowDaemonRecheck() {
         clearTimeout(slowRecheckTimer);
         slowRecheckTimer = setTimeout(function() {
             slowRecheckTimer = null;
-            if (pageVisible() && $('#cp-services').prop('open')) {
-                refreshStatus(true);
-            }
+            if (pageVisible() && $('#cp-services').prop('open')) refreshStatus(true);
         }, 2500);
     }
-
     function refreshStatus(silent) {
-        var systemOnly = false;
         if (statusInFlight) {
             statusPending = true;
             if (!silent) statusPendingManual = true;
             return;
         }
         statusInFlight = true;
-        apiCall({ action: systemOnly ? 'panel_system' : 'panel_settings' }, function(err, data) {
+        apiCall({ action: 'panel_settings' }, function(err, data) {
             statusInFlight = false;
             if (err || !data || !data.ok) {
-                if (systemOnly) {
-                    $('#cp-stale-badge').text(hasValidStatus ? 'Dữ liệu cũ' : 'Chưa lấy được dữ liệu').show();
-                    if (lastUpdatedAt) $('#cp-last-updated').text('Cập nhật lúc ' + fmtClock(lastUpdatedAt));
-                }
-                if (!systemOnly && $('#cp-services').prop('open')) $('#cp-service-status').text('Không cập nhật được trạng thái dịch vụ.');
-                pollDelayMs = Math.min(30000, pollDelayMs * 2);
-                if (!silent) toast('Không tải được trạng thái router', true);
+                $('#cp-stale-badge').text('Dữ liệu cũ').show();
+                $('#cp-service-status').text('Không cập nhật được trạng thái Router; giữ dữ liệu cũ.');
+                if (!silent) toast('Không tải được trạng thái Router', true);
             } else {
-                var updatedAt = new Date();
-                if (systemOnly) {
-                    hasValidStatus = true;
-                    lastUpdatedAt = updatedAt;
-                    pollDelayMs = 12000;
-                    if (true) {
-                        $('#cp-stale-badge').hide();
-                        $('#cp-last-updated').text('Cập nhật lúc ' + fmtClock(lastUpdatedAt));
-                    }
-                    renderSystem(data.sys || {});
-                } else {
-                    renderSettings(data, updatedAt);
-                }
+                hasValidStatus = true;
+                lastUpdatedAt = new Date();
+                $('#cp-stale-badge').hide();
+                $('#cp-last-updated').text('Cập nhật lúc ' + fmtClock(lastUpdatedAt));
+                renderSystem(data.sys || {});
+                renderSettings(data, lastUpdatedAt);
                 if (!silent) toast('Đã cập nhật trạng thái');
             }
-
             if (statusPending) {
                 var nextManual = statusPendingManual;
                 statusPending = false;
                 statusPendingManual = false;
                 refreshStatus(!nextManual);
-            } else if (false) {
-                scheduleNextPoll();
             }
         });
     }
@@ -1306,6 +1231,8 @@ body.cp-layout { margin: 0; }
     $('#cp-device-manager').on('toggle', function() {
         if (this.open) refreshDevices();
         else {
+            deviceRequest++;
+            deviceLoading = false;
             knownDevices = [];
             haveDeviceList = false;
             renderedDevices = '';
