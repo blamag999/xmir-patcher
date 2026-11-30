@@ -145,6 +145,7 @@ body.cp-layout { margin: 0; }
 #device-list-body{max-height:370px;overflow:auto;overscroll-behavior:contain}
 .cp-col-right .cp-table-wrap{max-height:270px;overflow:auto}
 .cp-col-left #network-settings-content{max-height:210px;overflow:auto}
+.cp-process-wrap{max-height:220px;overflow:auto;overscroll-behavior:contain}
 .cp-col-left #dns-buttons{gap:4px}
 .cp-col-left #dns-buttons button{min-height:30px;padding:4px 6px;font-size:11px}
 @media(min-width:1367px) and (min-height:760px){.cp-bento{max-height:calc(100dvh - 160px);overflow:hidden}.cp-column{max-height:calc(100dvh - 185px);overflow:auto}}
@@ -214,14 +215,14 @@ body.cp-layout { margin: 0; }
                                             <div class="cp-stat-sub" id="health-cron-sub"></div>
                                         </div>
                                     </div>
-                                    <table class="cp-table">
+                                    <div class="cp-process-wrap"><table class="cp-table">
                                         <thead>
                                             <tr><th>Tiến trình</th><th style="width:90px;">PID</th><th style="width:120px;">RSS</th></tr>
                                         </thead>
                                         <tbody id="health-proc-body">
                                             <tr><td colspan="3" style="color:#94a3b8;">Mở mục này để tải chi tiết.</td></tr>
                                         </tbody>
-                                    </table>
+                                    </table></div>
                                 </div>
                             </details>
                 </section>
@@ -234,11 +235,11 @@ body.cp-layout { margin: 0; }
                         <summary>Đổi DNS</summary>
                         <div class="cp-detail-body">
                                 <div class="cp-btn-group" style="margin-top:8px;" id="dns-buttons">
-                                    <button class="cp-btn cp-btn-sm" data-dns="isp">DNS nhà mạng</button>
-                                    <button class="cp-btn cp-btn-sm" data-dns="adguard">AdGuard (94.140.14.14)</button>
-                                    <button class="cp-btn cp-btn-sm" data-dns="cloudflare">Cloudflare (1.1.1.1)</button>
-                                    <button class="cp-btn cp-btn-sm" data-dns="google">Google (8.8.8.8)</button>
-                                    <button class="cp-btn cp-btn-sm" data-dns="quad9">Quad9 (9.9.9.9)</button>
+                                    <button class="cp-btn cp-btn-sm" data-dns="isp" title="DNS nhà mạng">ISP</button>
+                                    <button class="cp-btn cp-btn-sm" data-dns="adguard" title="AdGuard 94.140.14.14">AdGuard</button>
+                                    <button class="cp-btn cp-btn-sm" data-dns="cloudflare" title="Cloudflare 1.1.1.1">Cloudflare</button>
+                                    <button class="cp-btn cp-btn-sm" data-dns="google" title="Google 8.8.8.8">Google</button>
+                                    <button class="cp-btn cp-btn-sm" data-dns="quad9" title="Quad9 9.9.9.9">Quad9</button>
                                 </div>
                                 <div class="cp-stat-sub" style="margin-top:8px;">DNS công cộng gửi truy vấn đến nhà cung cấp đã chọn. Chọn DNS nhà mạng để quay về resolver của WAN.</div>
                         </div>
