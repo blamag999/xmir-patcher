@@ -176,6 +176,31 @@ function buildCr8806Dashboard_(ss) {
       sheet.getRange(group.row+1,col).setFontSize(16).setFontWeight('bold');
     });
   });
-  sheet.getRange('B20:H21').merge().setValue('Traffic history: see DailySummary and MonthlySummary. Daily health: HealthDailySummary. Detailed charts: Web App or Looker Studio.')
+  sheet.getRange('B20:H21').merge().setValue('Daily and monthly charts below. Detailed health history: HealthDailySummary. The Web App and Looker Studio share this workbook.')
     .setWrap(true).setFontColor('#64748b');
+  sheet.getCharts().forEach(chart => sheet.removeChart(chart));
+  addCr8806TrafficChart_(ss, sheet, 'DailySummary', 'Daily traffic', 'B24');
+  addCr8806TrafficChart_(ss, sheet, 'MonthlySummary', 'Monthly traffic', 'B43');
+}
+
+function addCr8806TrafficChart_(ss, dashboard, sourceName, title, anchor) {
+  const source = ss.getSheetByName(sourceName);
+  if (!source || source.getLastRow() < 2) return;
+  const size = source.getLastRow();
+  // Column A is the date/month. Columns D/E are rx_gb/tx_gb.
+  // Never graph cumulative byte columns B/C in the same chart.
+  const chart = dashboard.newChart()
+    .setChartType(Charts.ChartType.COLUMN)
+    .addRange(source.getRange(1, 1, size, 1))
+    .addRange(source.getRange(1, 4, size, 2))
+    .setNumHeaders(1)
+    .setOption('title', title + ' · Download / Upload (GB)')
+    .setOption('isStacked', true)
+    .setOption('height', 340)
+    .setOption('width', 850)
+    .setOption('legend', {position:'top'})
+    .setOption('colors', ['#3b82f6','#10b981'])
+    .setPosition(dashboard.getRange(anchor).getRow(), dashboard.getRange(anchor).getColumn(), 0, 0)
+    .build();
+  dashboard.insertChart(chart);
 }
