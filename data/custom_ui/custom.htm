@@ -685,7 +685,7 @@ body.cp-layout { margin: 0; }
             return;
         }
         statusInFlight = true;
-        apiCall({ action: 'panel_settings' }, function(err, data) {
+        apiCall({ action: 'status' }, function(err, data) {
             statusInFlight = false;
             if (err || !data || !data.ok) {
                 $('#cp-stale-badge').text('Dữ liệu cũ').show();
