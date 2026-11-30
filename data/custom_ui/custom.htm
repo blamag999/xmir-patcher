@@ -411,6 +411,7 @@ body.cp-layout { margin: 0; }
     var overviewLoading = false;
     var overviewUpdatedAt = null;
     var overviewFailed = false;
+    var statusFailed = false;
 
     var GROUP_A = [
         { key: 'telemetry', title: 'Báo cáo sử dụng Xiaomi', desc: 'Tắt để chặn bốn tên miền gửi báo cáo qua DNS của router.' },
@@ -592,7 +593,7 @@ body.cp-layout { margin: 0; }
     function updateDevices(params, message) {
         apiCall(params, function(err, res) {
             var success = !err && res && res.ok;
-            toast(success ? (res.msg || message) : ((res && res.err) || 'Device update failed'), !success);
+            toast(success ? (res.msg || message) : ((res && res.err) || 'Không cập nhật được thiết bị'), !success);
             refreshDevices(true);
         });
     }
@@ -671,6 +672,34 @@ body.cp-layout { margin: 0; }
     var lastUpdatedAt = null;
     var slowRecheckTimer = null;
     function pageVisible() { return !document.hidden && document.visibilityState !== 'hidden'; }
+    function showOverviewTime() {
+        var stamp = lastUpdatedAt || overviewUpdatedAt;
+        $('#cp-stale-badge').text('Dữ liệu cũ').toggle(overviewFailed || statusFailed);
+        $('#cp-last-updated').text(stamp ? 'Cập nhật lúc ' + fmtClock(stamp) : 'Đang cập nhật…');
+    }
+    function refreshOverview(manual) {
+        if (overviewLoading) return;
+        overviewLoading = true;
+        apiCall({ action: 'panel_overview' }, function(err, data) {
+            overviewLoading = false;
+            overviewFailed = !!(err || !data || !data.ok);
+            if (overviewFailed) {
+                if (!overviewUpdatedAt) $('#cp-wan-summary, #cp-dns-summary').text('Chưa có dữ liệu');
+                if (manual) toast('Không cập nhật được tổng quan', true);
+            } else {
+                overviewUpdatedAt = new Date();
+                $('#cp-wan-summary').text(data.wan_interface ? 'Có tuyến WAN · ' + data.wan_interface : 'Không thấy tuyến WAN');
+                $('#cp-dns-summary').text(data.dns || 'Chưa xác định');
+                var month = data.month || {};
+                $('#tr-month-name').text(month.month || '');
+                $('#tr-month-rx').text(month.month ? fmtBytes(month.rx) : '—');
+                $('#tr-month-tx').text(month.month ? fmtBytes(month.tx) : '—');
+                $('#tr-month-total').text(month.month ? fmtBytes((Number(month.rx)||0)+(Number(month.tx)||0)) : '—');
+            }
+            showOverviewTime();
+        });
+    }
+
     function scheduleSlowDaemonRecheck() {
         clearTimeout(slowRecheckTimer);
         slowRecheckTimer = setTimeout(function() {
@@ -688,10 +717,12 @@ body.cp-layout { margin: 0; }
         apiCall({ action: 'status' }, function(err, data) {
             statusInFlight = false;
             if (err || !data || !data.ok) {
+                statusFailed = true;
                 $('#cp-stale-badge').text('Dữ liệu cũ').show();
                 $('#cp-service-status').text('Không cập nhật được trạng thái Router; giữ dữ liệu cũ.');
                 if (!silent) toast('Không tải được trạng thái Router', true);
             } else {
+                statusFailed = false;
                 hasValidStatus = true;
                 lastUpdatedAt = new Date();
                 $('#cp-stale-badge').hide();
@@ -700,6 +731,7 @@ body.cp-layout { margin: 0; }
                 renderSettings(data, lastUpdatedAt);
                 if (!silent) toast('Đã cập nhật trạng thái');
             }
+            showOverviewTime();
             if (statusPending) {
                 var nextManual = statusPendingManual;
                 statusPending = false;
@@ -1080,7 +1112,7 @@ body.cp-layout { margin: 0; }
     $('#btn-wifi-scan').on('click', function() {
         if (!window.confirm('Scan this radio? Wi-Fi clients may briefly lose connectivity.')) return;
         var button = $(this).prop('disabled', true);
-        $('#wifi-scan-result').text('Scanning…');
+        $('#wifi-scan-result').text('Đang quét…');
         apiCall({ action: 'wifi_scan', iface: $('#wifi-scan-radio').val() }, function(err, res) {
             button.prop('disabled', false);
             if (err || !res || !res.ok) {
@@ -1102,7 +1134,7 @@ body.cp-layout { margin: 0; }
 
     $('#btn-wol-manual').on('click', function() {
         var mac = $.trim($('#wol-mac-input').val());
-        if (!mac) { toast('Enter a MAC address first', true); return; }
+        if (!mac) { toast('Vui lòng nhập MAC trước', true); return; }
         triggerWol(mac);
     });
 
