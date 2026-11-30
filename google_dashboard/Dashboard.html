@@ -68,10 +68,9 @@
     </header>
     <main id="main">
       <section class="status-strip" aria-label="Router connection status">
-        <div class="status-item"><span class="status-label">WAN</span><span class="status-value" id="kpi-link">Unknown</span></div><span class="status-sep" aria-hidden="true"></span>
         <div class="status-item"><span class="status-label">Ping</span><span class="status-value" id="kpi-ping">—</span></div><span class="status-sep" aria-hidden="true"></span>
         <div class="status-item"><span class="status-label">Uptime</span><span class="status-value" id="kpi-uptime">—</span></div><span class="status-sep" aria-hidden="true"></span>
-        <div class="status-item"><span class="status-label">WAN IP</span><span class="status-value" id="kpi-wan">—</span></div>
+        <div class="status-item"><span class="status-label">Last report</span><span class="status-value" id="kpi-last-report">—</span></div>
       </section>
       <div class="section-head"><h2>Hardware health</h2><p>Latest router measurements · no historical chart</p></div>
       <section class="grid-4" aria-label="Hardware metrics">
@@ -311,10 +310,8 @@
         var temp = Number(l.temp_c);
         document.getElementById('kpi-temp').textContent = l.temp_c !== '' && l.temp_c != null && Number.isFinite(temp) ? temp.toFixed(1) + '°C' : '—';
         document.getElementById('kpi-interface').textContent = 'Interface: ' + (l.iface || '—');
-        document.getElementById('kpi-wan').textContent = l.wan_ip || '—';
         document.getElementById('kpi-uptime').textContent = fmtUptime(l.uptime);
-        document.getElementById('kpi-link').textContent = l.wan_speed === 'down' ? 'Down' :
-          (typeof l.wan_speed === 'number' ? l.wan_speed + ' Mbps' : 'Unknown');
+        document.getElementById('kpi-last-report').textContent = l.iso || '—';
         document.getElementById('kpi-ping').textContent = typeof l.ping_ms === 'number' && Number.isFinite(l.ping_ms) ? l.ping_ms + ' ms' : 'Unavailable';
         renderClientDistribution(l);
       } else {
