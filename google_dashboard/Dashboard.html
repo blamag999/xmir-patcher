@@ -6,101 +6,70 @@
   <title>Xiaomi CR8806 Cloud Dashboard</title>
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
   <style>
-    * { box-sizing: border-box; }
-    body { margin: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; background: #0f172a; color: #e2e8f0; }
-    .wrap { max-width: 1120px; margin: 0 auto; padding: 20px 16px 40px; }
-    .hd { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px; margin-bottom: 20px; }
-    .hd h1 { margin: 0; font-size: 22px; color: #f8fafc; }
-    .badge { display: inline-block; padding: 5px 12px; border-radius: 999px; font-size: 13px; font-weight: 600; }
-    .badge.on { background: #14532d; color: #86efac; }
-    .badge.off { background: #7f1d1d; color: #fca5a5; }
-    .badge.warn { background: #78350f; color: #fde68a; }
-    .grid-4 { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 14px; margin-bottom: 18px; }
-    .grid-2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); gap: 16px; margin-bottom: 18px; }
-    .card { background: #1e293b; border: 1px solid #334155; border-radius: 10px; padding: 16px; }
-    .card-hd { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
-    .card h2 { margin: 0; font-size: 15px; color: #94a3b8; font-weight: 600; text-transform: uppercase; letter-spacing: 0.4px; }
-    .kpi-label { font-size: 12px; color: #94a3b8; text-transform: uppercase; margin-bottom: 6px; }
-    .kpi-val { font-size: 24px; font-weight: 700; color: #f8fafc; }
-    .kpi-sub { font-size: 12px; color: #94a3b8; margin-top: 4px; }
-    table { width: 100%; border-collapse: collapse; font-size: 13px; }
-    th, td { padding: 8px 10px; text-align: left; border-bottom: 1px solid #334155; }
-    th { color: #94a3b8; font-weight: 600; }
-    tr:last-child td { border-bottom: none; }
-    canvas { max-height: 260px; }
+    :root{color-scheme:dark;--bg:#0a1020;--surface:#111d30;--raised:#17263b;--border:#2d405a;--text:#f1f6ff;--muted:#b5c6d9;--quiet:#91a8c2;--accent:#60a5fa;--good:#86efac;--bad:#fda4af;--warning:#fcd34d;--radius:16px}
+    *{box-sizing:border-box}html{scroll-behavior:smooth}body{margin:0;background:var(--bg);color:var(--text);font:16px/1.55 system-ui,-apple-system,"Segoe UI",sans-serif}
+    a{color:var(--accent)}a:focus-visible,button:focus-visible,[tabindex]:focus-visible{outline:3px solid var(--accent);outline-offset:3px}
+    .skip{position:absolute;top:-100px;left:16px;background:var(--text);color:var(--bg);padding:10px 16px;z-index:5}.skip:focus{top:10px}
+    .wrap{max-width:1320px;margin:auto;padding:28px clamp(16px,3vw,36px) 56px}
+    .hd{display:flex;justify-content:space-between;align-items:flex-start;flex-wrap:wrap;gap:20px;margin-bottom:22px;padding-bottom:22px;border-bottom:1px solid var(--border)}
+    .eyebrow{display:block;color:var(--accent);font-size:12px;font-weight:750;letter-spacing:.14em;text-transform:uppercase;margin-bottom:4px}
+    h1{margin:0;font-size:clamp(25px,3vw,36px);font-weight:760;letter-spacing:-.035em;line-height:1.2}
+    .lead{margin:6px 0 0;color:var(--muted);font-size:14px}
+    .header-status{text-align:right;max-width:100%;display:flex;flex-direction:column;align-items:flex-end;gap:8px}
+    .badge{display:inline-flex;align-items:center;gap:7px;padding:5px 10px;border-radius:100px;border:1px solid var(--border);background:var(--raised);color:var(--muted);font-size:12px;font-weight:700;line-height:1.5;overflow-wrap:anywhere}
+    .badge.on{background:#103929;border-color:#347b59;color:var(--good)}.badge.off{background:#461d2b;border-color:#965066;color:var(--bad)}.badge.warn{background:#46341c;border-color:#927034;color:var(--warning)}
+    .section-head{display:flex;justify-content:space-between;align-items:baseline;gap:12px;margin:26px 0 12px}
+    .section-head h2{margin:0;font-size:18px;font-weight:720;letter-spacing:-.01em}.section-head p{margin:0;color:var(--quiet);font-size:13px}
+    .grid-4{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px}
+    .grid-2{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
+    .card{min-width:0;background:var(--surface);border:1px solid var(--border);border-radius:var(--radius);padding:20px;box-shadow:0 4px 16px #03091424}
+    .kpi-card{position:relative;overflow:hidden;border-top:3px solid #3b82f6}.kpi-card:nth-child(2){border-top-color:#34d399}.kpi-card:nth-child(3){border-top-color:#c4b5fd}.kpi-card:nth-child(4){border-top-color:#fbbf24}
+    .kpi-label{font-size:12px;font-weight:720;letter-spacing:.07em;color:var(--muted);text-transform:uppercase;margin-bottom:14px}
+    .kpi-val{font-size:clamp(24px,2.8vw,34px);font-weight:780;line-height:1.25;letter-spacing:-.03em;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+    .kpi-val.compact{font-size:clamp(19px,2vw,25px)}.kpi-sub{font-size:13px;color:var(--muted);margin-top:7px;overflow-wrap:anywhere}
+    .card-hd{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;margin-bottom:12px}
+    .card h3{margin:0;color:var(--text);font-size:15px;font-weight:700;letter-spacing:0}
+    .chart-box{position:relative;height:260px;min-height:220px}.chart-box.tall{height:300px}.chart-box canvas{width:100%!important;height:100%!important}
+    .span-full{grid-column:1/-1}.table-region{max-width:100%;overflow-x:auto;overscroll-behavior-inline:contain}
+    table{width:100%;min-width:420px;border-collapse:collapse;font-size:13px;font-variant-numeric:tabular-nums}
+    th,td{padding:10px 12px;text-align:left;border-bottom:1px solid var(--border);white-space:nowrap}
+    th{color:var(--muted);font-weight:680}td:last-child{font-weight:740;color:var(--text)}tbody tr:hover{background:var(--raised)}
+    .footnote{color:var(--quiet);font-size:12px;margin:24px 0 0}
+    .chart-fallback{padding:20px;color:var(--warning);border:1px dashed var(--border);border-radius:12px}
+    @media(max-width:1050px){.grid-4{grid-template-columns:repeat(2,minmax(0,1fr))}}
+    @media(max-width:700px){.wrap{padding:18px 14px 40px}.hd{gap:12px}.header-status{align-items:flex-start;text-align:left}.grid-4,.grid-2{grid-template-columns:minmax(0,1fr)}.card{padding:16px}.section-head{align-items:flex-start;flex-direction:column;gap:2px}.chart-box{height:240px}.chart-box.tall{height:260px}.badge{max-width:100%}}
+    @media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}}
   </style>
 </head>
 <body>
+  <a class="skip" href="#main">Skip to dashboard</a>
   <div class="wrap">
-    <div class="hd">
-      <h1>Xiaomi CR8806 Cloud Dashboard</h1>
-      <span id="status-badge" class="badge off">Checking...</span>
-    </div>
-
-    <div class="grid-4">
-      <div class="card">
-        <div class="kpi-label">This Month Traffic</div>
-        <div class="kpi-val" id="kpi-month">-- GB</div>
-        <div class="kpi-sub" id="kpi-month-sub">--</div>
-        <div class="kpi-sub" id="kpi-month-forecast"></div>
-      </div>
-      <div class="card">
-        <div class="kpi-label">Today Traffic</div>
-        <div class="kpi-val" id="kpi-today">-- GB</div>
-        <div class="kpi-sub" id="kpi-today-sub">--</div>
-      </div>
-      <div class="card">
-        <div class="kpi-label">CPU / RAM / Temp</div>
-        <div class="kpi-val" id="kpi-hw" style="font-size:20px;">--</div>
-        <div class="kpi-sub" id="kpi-hw-sub">--</div>
-      </div>
-      <div class="card">
-        <div class="kpi-label">WAN IP &amp; Uptime</div>
-        <div class="kpi-val" id="kpi-wan" style="font-size:18px;">--</div>
-        <div class="kpi-sub" id="kpi-uptime">--</div>
-        <div class="kpi-sub"><span id="kpi-link-badge" class="badge">WAN link: Unknown</span></div>
-        <div class="kpi-sub" id="kpi-ping">Ping: Unknown</div>
-        <div class="kpi-sub" id="kpi-client-bands">Clients by connection: Unknown</div>
-      </div>
-    </div>
-
-    <div class="grid-2">
-      <div class="card">
-        <div class="card-hd"><h2>Daily Traffic (Last 30 Days - GB)</h2></div>
-        <div class="kpi-sub" id="traffic-coverage"></div>
-        <canvas id="chart-daily"></canvas>
-      </div>
-      <div class="card">
-        <div class="card-hd"><h2>Monthly Traffic (GB)</h2></div>
-        <div class="kpi-sub">* Current month is in progress.</div>
-        <canvas id="chart-monthly"></canvas>
-      </div>
-    </div>
-
-    <div class="card" style="margin-bottom:16px">
-      <div class="card-hd"><h2>Connection History (Last 24 Hours)</h2></div>
-      <div class="kpi-sub" id="connection-summary"></div>
-      <canvas id="chart-connections"></canvas>
-    </div>
-
-    <div class="grid-2">
-      <div class="card">
-        <div class="card-hd">
-          <h2>CPU / RAM / Temp / Ping Trend</h2>
-          <span id="trend-anomalies" class="badge on" style="font-size:11px;">Reboots: 0 · Gaps: 0</span>
-        </div>
-        <canvas id="chart-hw"></canvas>
-      </div>
-      <div class="card">
-        <div class="card-hd"><h2>Monthly Summary Table</h2></div>
-        <table>
-          <thead><tr><th>Month</th><th>Download</th><th>Upload</th><th>Total</th></tr></thead>
-          <tbody id="tbl-monthly"><tr><td colspan="4">No data yet</td></tr></tbody>
-        </table>
-      </div>
-    </div>
+    <header class="hd">
+      <div><span class="eyebrow">Network observability / CR8806</span><h1>Router overview</h1><p class="lead">Traffic, connectivity, and hardware health in one place</p></div>
+      <div class="header-status"><span id="status-badge" class="badge off" role="status" aria-live="polite">Checking connection…</span><span class="lead">Data supplied by your router</span></div>
+    </header>
+    <main id="main">
+      <div class="section-head"><h2>At a glance</h2><p>Latest available samples</p></div>
+      <section class="grid-4" aria-label="Key metrics">
+        <article class="card kpi-card"><div class="kpi-label">Monthly traffic</div><div class="kpi-val" id="kpi-month">— GB</div><div class="kpi-sub" id="kpi-month-sub">Awaiting data</div><div class="kpi-sub" id="kpi-month-forecast"></div></article>
+        <article class="card kpi-card"><div class="kpi-label">Today's traffic</div><div class="kpi-val" id="kpi-today">— GB</div><div class="kpi-sub" id="kpi-today-sub">Awaiting data</div></article>
+        <article class="card kpi-card"><div class="kpi-label">CPU / RAM / temperature</div><div class="kpi-val compact" id="kpi-hw">—</div><div class="kpi-sub" id="kpi-hw-sub">Awaiting data</div></article>
+        <article class="card kpi-card"><div class="kpi-label">WAN / uptime</div><div class="kpi-val compact" id="kpi-wan">—</div><div class="kpi-sub" id="kpi-uptime">Awaiting data</div><div class="kpi-sub"><span id="kpi-link-badge" class="badge">WAN link: Unknown</span></div><div class="kpi-sub" id="kpi-ping">Ping: Unknown</div><div class="kpi-sub" id="kpi-client-bands">Clients by connection: Unknown</div></article>
+      </section>
+      <div class="section-head"><h2>Traffic trends</h2><p>Usage history · GB</p></div>
+      <section class="grid-2" aria-label="Traffic charts">
+        <article class="card"><div class="card-hd"><h3>Daily traffic · 30 days</h3></div><div class="kpi-sub" id="traffic-coverage"></div><div class="chart-box"><canvas id="chart-daily" role="img" aria-label="Stacked bar chart of daily download and upload traffic. The monthly summary table below provides a text alternative."></canvas></div></article>
+        <article class="card"><div class="card-hd"><h3>Monthly traffic</h3></div><p class="kpi-sub">Current month is in progress · download and upload in GB</p><div class="chart-box"><canvas id="chart-monthly" role="img" aria-label="Stacked bar chart of monthly download and upload traffic; values are available in the monthly summary table."></canvas></div></article>
+      </section>
+      <div class="section-head"><h2>Connectivity & health</h2><p>Last 24 hours and recent samples</p></div>
+      <section class="grid-2" aria-label="Connectivity and hardware charts">
+        <article class="card span-full"><div class="card-hd"><h3>Client connections · last 24 hours</h3></div><p class="kpi-sub" id="connection-summary"></p><div class="chart-box tall"><canvas id="chart-connections" role="img" aria-label="Line chart of 2.4 GHz, 5 GHz, wired, and unknown clients over the past 24 hours."></canvas></div></article>
+        <article class="card"><div class="card-hd"><h3>CPU / RAM / temperature / ping</h3><span id="trend-anomalies" class="badge on">Reboots: 0 · Gaps: 0</span></div><div class="chart-box"><canvas id="chart-hw" role="img" aria-label="Recent CPU, RAM, temperature and ping readings with gaps indicating missing samples or reboots."></canvas></div></article>
+        <article class="card"><div class="card-hd"><h3>Monthly summary</h3></div><div class="table-region" role="region" aria-label="Monthly traffic data" tabindex="0"><table><thead><tr><th scope="col">Month</th><th scope="col">Download (GB)</th><th scope="col">Upload (GB)</th><th scope="col">Total (GB)</th></tr></thead><tbody id="tbl-monthly"><tr><td colspan="4">No data yet</td></tr></tbody></table></div></article>
+      </section>
+      <p class="footnote">* Estimated or needs review · Online state is based on the latest sample (within 45 minutes). Missing samples are shown as gaps, not zero traffic.</p>
+    </main>
   </div>
-
   <script>
     var DATA = <?!= initialData ?>;
 
@@ -211,6 +180,13 @@
     }
 
     (function render() {
+      if (typeof Chart === 'undefined') {
+        document.querySelectorAll('.chart-box').forEach(function(box) {
+          box.textContent = 'Charts are unavailable. Please check your network and reload.';
+          box.className += ' chart-fallback';
+        });
+        window.Chart = function() {};
+      }
       var l = DATA.latest;
       var badge = document.getElementById('status-badge');
       if (l) {
@@ -235,6 +211,7 @@
         }
       } else {
         badge.textContent = 'WAITING FOR FIRST SYNC';
+        badge.className = 'badge warn';
       }
 
       var today = DATA.today || new Date().toISOString().slice(0, 10);
