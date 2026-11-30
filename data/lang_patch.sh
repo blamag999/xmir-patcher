@@ -192,7 +192,8 @@ echo "lang patched" > $INST_FLAG_FN
 
 MAIN_LANG=$( uci -q get luci.main.lang )
 [ "$MAIN_LANG" == "" ] && uci set luci.main.lang=en
-uci set luci.languages.ru=Русский
+# English-only added locale; do not remove stock ROM language dictionaries.
+# Existing Russian locale settings, if installed previously, remain intact.
 uci set luci.languages.en=English
 uci commit luci
 
