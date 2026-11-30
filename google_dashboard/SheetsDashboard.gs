@@ -141,8 +141,10 @@ function refreshCr8806Dashboard() {
     dashboard.getRange('F7').setValue(latest && latest[10] !== '' ? Number(latest[10]) : '');
     dashboard.getRange('H7').setFormula('=IFERROR(ARRAYFORMULA(LOOKUP(2;1/(DailySummary!A2:A<>"");DailySummary!F2:F));"")');
     dashboard.getRange('J7').setFormula('=IFERROR(ARRAYFORMULA(LOOKUP(2;1/(MonthlySummary!A2:A<>"");MonthlySummary!F2:F));"")');
-    dashboard.getRange('B7:F7').setNumberFormat('0.0');
-    dashboard.getRange('H7:J7').setNumberFormat('0.00 "GB"');
+    ['B7:C7','D7:E7','F7:G7'].forEach(addr =>
+      dashboard.getRange(addr).setNumberFormat('0.0'));
+    ['H7:I7','J7:K7'].forEach(addr =>
+      dashboard.getRange(addr).setNumberFormat('0.00 "GB"'));
     const total = latest && latest[12] !== '' ? Number(latest[12]) : NaN;
     dashboard.getRange('B11').setValue(Number.isFinite(total) && total >= 0 ? total : '—');
     const band = latest ? String(latest[18] || '') : '';
