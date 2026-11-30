@@ -125,6 +125,31 @@ body.cp-layout { margin: 0; }
     .cp-device-summary { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
     .cp-device-summary > strong { grid-column: 1 / -1; }
 }
+/* Single-screen Bento: keep long lists in their own scroll containers. */
+.cp-layout #bd{width:min(1840px,calc(100vw - 32px));max-width:none;margin:10px auto 16px}
+.cp-heading{min-height:52px;padding:9px 14px;gap:10px}.cp-heading h1{font-size:20px}
+.cp-top-status{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.cp-top-status .cp-badge{max-width:260px;overflow-wrap:anywhere}
+.cp-bento{display:grid;grid-template-columns:minmax(0,28fr) minmax(0,42fr) minmax(0,30fr);gap:12px;padding:12px;align-items:start}
+.cp-column{display:flex;flex-direction:column;gap:12px;min-width:0}
+.cp-column>.cp-panel{padding:12px 14px;border:1px solid var(--cp-muted-border);border-radius:10px;min-width:0}
+.cp-column>.cp-panel h2{font-size:16px;margin:0 0 8px}
+.cp-grid-4{grid-template-columns:repeat(2,minmax(0,1fr));gap:7px}.cp-stat{padding:8px 10px}
+.cp-stat-val{font-size:18px}.cp-toolbar{gap:6px;margin-bottom:7px}
+.cp-table{font-size:12.5px}.cp-table th,.cp-table td{padding:6px 8px}
+.cp-btn-sm{min-height:32px;padding:5px 8px}
+.cp-disclosure{margin-top:6px}.cp-disclosure>summary{min-height:36px;padding:7px 10px}
+.cp-detail-body{padding:9px}
+.cp-traffic-totals{display:flex;align-items:center;flex-wrap:wrap;gap:8px 16px}
+.cp-traffic-totals>strong{font-size:22px}
+#device-list-body{max-height:370px;overflow:auto;overscroll-behavior:contain}
+.cp-col-right .cp-table-wrap{max-height:270px;overflow:auto}
+.cp-col-left #network-settings-content{max-height:210px;overflow:auto}
+.cp-col-left #dns-buttons{gap:4px}
+.cp-col-left #dns-buttons button{min-height:30px;padding:4px 6px;font-size:11px}
+@media(min-width:1367px) and (min-height:760px){.cp-bento{max-height:calc(100dvh - 160px);overflow:hidden}.cp-column{max-height:calc(100dvh - 185px);overflow:auto}}
+@media(max-width:1366px){.cp-bento{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}.cp-col-right{grid-column:1/-1}}
+@media(max-width:900px){.cp-bento{display:flex;flex-direction:column}.cp-column{width:100%}.cp-layout #bd{width:calc(100% - 20px)}}
 @media (prefers-reduced-motion: reduce) { .cp-bar-fill { transition: none; } }
 </style>
 </head>
@@ -135,97 +160,11 @@ body.cp-layout { margin: 0; }
         <main class="cp-wrap" aria-labelledby="cp-page-title" lang="vi">
             <div id="cp-toast" class="cp-toast" role="status" aria-live="polite" style="display:none;"></div>
             <div class="cp-shell">
-                <header class="cp-heading">
-                    <h1 id="cp-page-title">Custom Panel</h1>
-                    <div class="cp-btn-group">
-                        <span id="cp-stale-badge" class="cp-badge cp-badge-warn" style="display:none;"></span>
-                        <span id="cp-last-updated" class="cp-stat-sub" role="status"></span>
-                        <button class="cp-btn cp-btn-sm" id="btn-refresh" type="button">Làm mới</button>
-                    </div>
-                </header>
-                <nav class="cp-nav" aria-label="Custom Panel">
-                    <button type="button" data-view="overview" aria-current="page" aria-controls="cp-view-overview">Tổng quan</button>
-                    <button type="button" data-view="devices" aria-controls="cp-view-devices">Thiết bị</button>
-                    <button type="button" data-view="network" aria-controls="cp-view-network">Mạng</button>
-                    <button type="button" data-view="health" aria-controls="cp-view-health">Sức khỏe</button>
-                    <button type="button" data-view="tools" aria-controls="cp-view-tools">Công cụ</button>
-                </nav>
-                <section class="cp-panel" id="cp-view-overview" aria-label="Tổng quan">
-                    <dl class="cp-snapshot">
-                        <div>
-                            <dt>Internet</dt>
-                            <dd><strong id="cp-wan-summary">Đang kiểm tra…</strong><button class="cp-link" type="button" data-view="network">Chi tiết mạng</button></dd>
-                        </div>
-                        <div>
-                            <dt>DNS đang dùng</dt>
-                            <dd><strong id="cp-dns-summary">Đang tải…</strong><button class="cp-link" type="button" data-view="network">Xem DNS</button></dd>
-                        </div>
-                        <div>
-                            <dt>Thiết bị</dt>
-            <dd><strong id="cp-device-summary">Chưa tải danh sách</strong><button class="cp-link" type="button" data-view="devices">Xem thiết bị</button></dd>
-                        </div>
-                        <div>
-                            <dt>Lưu lượng tháng <span id="tr-month-name"></span></dt>
-                            <dd><strong id="tr-month-total">—</strong><span class="cp-stat-sub"><span aria-label="Tải xuống">↓</span> <span id="tr-month-rx">—</span> · <span aria-label="Tải lên">↑</span> <span id="tr-month-tx">—</span></span>
-                                <a class="cp-link" id="tr-dashboard" target="_blank" rel="noopener noreferrer" hidden>Mở bảng lưu lượng ↗</a></dd>
-                        </div>
-                    </dl>
-                    <div class="cp-btn-group cp-shortcuts">
-                        <button class="cp-btn" type="button" data-view="health">Sức khỏe router</button>
-                        <button class="cp-btn" type="button" data-view="tools" data-open="cp-services">Quản lý dịch vụ</button>
-                    </div>
-                </section>
-                <section class="cp-panel" id="cp-view-devices" aria-labelledby="cp-title-devices" hidden>
-                    <h2 id="cp-title-devices" tabindex="-1">Thiết bị trong mạng</h2>
-                    <div class="cp-toolbar">
-                        <input type="search" id="device-search" class="cp-input" aria-label="Tìm thiết bị" placeholder="Tìm theo tên, IP hoặc MAC">
-                        <span id="device-new-count" class="cp-badge cp-badge-warn" hidden></span>
-                    </div>
-                    <p id="device-list-status" class="cp-stat-sub" role="status"></p>
-                    <div id="device-list-body"></div>
-                    <details class="cp-disclosure" id="device-tools">
-                        <summary>Thao tác khác</summary>
-                        <div class="cp-detail-body">
-                            <div class="cp-toolbar">
-                                <button type="button" class="cp-btn cp-btn-sm" id="btn-trust-current" disabled>Tin cậy tất cả thiết bị đang kết nối</button>
-                                <input type="text" id="wol-mac-input" class="cp-input" aria-label="Địa chỉ MAC dùng cho Wake-on-LAN" placeholder="AA:BB:CC:DD:EE:FF">
-                                <button type="button" class="cp-btn cp-btn-sm" id="btn-wol-manual">Đánh thức theo MAC</button>
-                            </div>
-                            <div id="device-trust-preview" class="cp-service-preview" style="display:none;">
-                                <p>Thêm các thiết bị sau vào danh sách tin cậy?</p>
-                                <ul id="device-trust-list" class="cp-list"></ul>
-                                <div class="cp-btn-group">
-                                    <button type="button" class="cp-btn cp-btn-primary cp-btn-sm" id="btn-trust-confirm">Xác nhận</button>
-                                    <button type="button" class="cp-btn cp-btn-sm" id="btn-trust-cancel">Hủy</button>
-                                </div>
-                            </div>
-                            <p id="device-pause-status" class="cp-stat-sub" role="status"></p>
-                        </div>
-                    </details>
-                </section>
-                <section class="cp-panel" id="cp-view-network" aria-labelledby="cp-title-network" hidden>
-                    <h2 id="cp-title-network" tabindex="-1">Cấu hình mạng đang áp dụng</h2>
-                    <div class="cp-toolbar">
-                        <span id="network-settings-state" class="cp-stat-sub" role="status"></span>
-                    </div>
-                    <details class="cp-disclosure" id="cp-dns-options">
-                        <summary>Đổi DNS</summary>
-                        <div class="cp-detail-body">
-                                <div class="cp-btn-group" style="margin-top:8px;" id="dns-buttons">
-                                    <button class="cp-btn cp-btn-sm" data-dns="isp">DNS nhà mạng</button>
-                                    <button class="cp-btn cp-btn-sm" data-dns="adguard">AdGuard (94.140.14.14)</button>
-                                    <button class="cp-btn cp-btn-sm" data-dns="cloudflare">Cloudflare (1.1.1.1)</button>
-                                    <button class="cp-btn cp-btn-sm" data-dns="google">Google (8.8.8.8)</button>
-                                    <button class="cp-btn cp-btn-sm" data-dns="quad9">Quad9 (9.9.9.9)</button>
-                                </div>
-                                <div class="cp-stat-sub" style="margin-top:8px;">DNS công cộng gửi truy vấn đến nhà cung cấp đã chọn. Chọn DNS nhà mạng để quay về resolver của WAN.</div>
-                        </div>
-                    </details>
-                    <div id="network-settings-content"></div>
-                </section>
-                <section class="cp-panel" id="cp-view-health" aria-labelledby="cp-title-health" hidden>
+<header class="cp-heading"><h1 id="cp-page-title">Custom Panel</h1><div class="cp-top-status"><span class="cp-badge">WAN: <strong id="cp-wan-summary">—</strong></span><span class="cp-badge">DNS: <strong id="cp-dns-summary">—</strong></span><span id="cp-nss-badge" class="cp-badge">NSS: —</span></div><div class="cp-btn-group"><span id="cp-stale-badge" class="cp-badge cp-badge-warn" style="display:none;"></span><span id="cp-last-updated" class="cp-stat-sub" role="status"></span><button class="cp-btn cp-btn-sm" id="btn-drop-cache" type="button">Giải phóng RAM cache</button><button class="cp-btn cp-btn-sm cp-btn-primary" id="btn-refresh" type="button">Làm mới</button></div></header>
+<div class="cp-bento"><div class="cp-column cp-col-left">
+<section class="cp-panel" id="cp-view-health" aria-labelledby="cp-title-health">
                     <h2 id="cp-title-health" tabindex="-1">Sức khỏe router</h2>
-                    <div class="cp-toolbar"><span id="cp-nss-badge" class="cp-badge">NSS: —</span><button class="cp-btn cp-btn-sm" id="btn-drop-cache" type="button">Giải phóng RAM cache</button></div>
+                    
                     <div class="cp-grid-4">
                         <div class="cp-stat">
                             <div class="cp-stat-label">CPU</div>
@@ -286,9 +225,60 @@ body.cp-layout { margin: 0; }
                                 </div>
                             </details>
                 </section>
-                <section class="cp-panel" id="cp-view-tools" aria-labelledby="cp-title-tools" hidden>
+<section class="cp-panel" id="cp-view-network" aria-labelledby="cp-title-network">
+                    <h2 id="cp-title-network" tabindex="-1">Cấu hình mạng đang áp dụng</h2>
+                    <div class="cp-toolbar">
+                        <span id="network-settings-state" class="cp-stat-sub" role="status"></span>
+                    </div>
+                    <details class="cp-disclosure" id="cp-dns-options">
+                        <summary>Đổi DNS</summary>
+                        <div class="cp-detail-body">
+                                <div class="cp-btn-group" style="margin-top:8px;" id="dns-buttons">
+                                    <button class="cp-btn cp-btn-sm" data-dns="isp">DNS nhà mạng</button>
+                                    <button class="cp-btn cp-btn-sm" data-dns="adguard">AdGuard (94.140.14.14)</button>
+                                    <button class="cp-btn cp-btn-sm" data-dns="cloudflare">Cloudflare (1.1.1.1)</button>
+                                    <button class="cp-btn cp-btn-sm" data-dns="google">Google (8.8.8.8)</button>
+                                    <button class="cp-btn cp-btn-sm" data-dns="quad9">Quad9 (9.9.9.9)</button>
+                                </div>
+                                <div class="cp-stat-sub" style="margin-top:8px;">DNS công cộng gửi truy vấn đến nhà cung cấp đã chọn. Chọn DNS nhà mạng để quay về resolver của WAN.</div>
+                        </div>
+                    </details>
+                    <div id="network-settings-content"></div>
+                </section>
+</div><div class="cp-column cp-col-middle">
+<section class="cp-panel cp-traffic" id="cp-view-overview"><h2>Lưu lượng tháng <small id="tr-month-name"></small></h2><div class="cp-traffic-totals"><strong id="tr-month-total">—</strong><span>↓ RX <b id="tr-month-rx">—</b></span><span>↑ TX <b id="tr-month-tx">—</b></span><a class="cp-link" id="tr-dashboard" target="_blank" rel="noopener noreferrer" hidden>Mở bảng lưu lượng ↗</a></div></section>
+<section class="cp-panel"><h2>Thiết bị trong mạng</h2><p class="cp-stat-sub">Xem danh sách thường dùng trên giao diện Xiaomi gốc.</p><details class="cp-disclosure" id="cp-device-manager"><summary>Trust / Pause / Resume / Wake-on-LAN</summary><div class="cp-detail-body"><section class="cp-panel" id="cp-view-devices" aria-labelledby="cp-title-devices">
+                    <h2 id="cp-title-devices" tabindex="-1">Thiết bị trong mạng</h2>
+                    <div class="cp-toolbar">
+                        <input type="search" id="device-search" class="cp-input" aria-label="Tìm thiết bị" placeholder="Tìm theo tên, IP hoặc MAC">
+                        <span id="device-new-count" class="cp-badge cp-badge-warn" hidden></span>
+                    </div>
+                    <p id="device-list-status" class="cp-stat-sub" role="status"></p>
+                    <div id="device-list-body"></div>
+                    <details class="cp-disclosure" id="device-tools">
+                        <summary>Thao tác khác</summary>
+                        <div class="cp-detail-body">
+                            <div class="cp-toolbar">
+                                <button type="button" class="cp-btn cp-btn-sm" id="btn-trust-current" disabled>Tin cậy tất cả thiết bị đang kết nối</button>
+                                <input type="text" id="wol-mac-input" class="cp-input" aria-label="Địa chỉ MAC dùng cho Wake-on-LAN" placeholder="AA:BB:CC:DD:EE:FF">
+                                <button type="button" class="cp-btn cp-btn-sm" id="btn-wol-manual">Đánh thức theo MAC</button>
+                            </div>
+                            <div id="device-trust-preview" class="cp-service-preview" style="display:none;">
+                                <p>Thêm các thiết bị sau vào danh sách tin cậy?</p>
+                                <ul id="device-trust-list" class="cp-list"></ul>
+                                <div class="cp-btn-group">
+                                    <button type="button" class="cp-btn cp-btn-primary cp-btn-sm" id="btn-trust-confirm">Xác nhận</button>
+                                    <button type="button" class="cp-btn cp-btn-sm" id="btn-trust-cancel">Hủy</button>
+                                </div>
+                            </div>
+                            <p id="device-pause-status" class="cp-stat-sub" role="status"></p>
+                        </div>
+                    </details>
+                </section></div></details></section>
+</div><div class="cp-column cp-col-right">
+<section class="cp-panel" id="cp-view-tools" aria-labelledby="cp-title-tools">
                     <h2 id="cp-title-tools" tabindex="-1">Công cụ</h2>
-                    <details class="cp-disclosure" id="cp-services">
+                    <details class="cp-disclosure" id="cp-services" open>
                         <summary>Dịch vụ</summary>
                         <div class="cp-detail-body">
                             <div class="cp-toolbar">
@@ -407,6 +397,7 @@ body.cp-layout { margin: 0; }
                         </div>
                     </details>
                 </section>
+</div></div>
             </div>
         </main>
     </div>
@@ -418,9 +409,6 @@ body.cp-layout { margin: 0; }
 (function() {
     var STOCK_DEVICE_URL = '<%=luci.dispatcher.build_url("api", "misystem", "devicelist")%>';
     var API_URL = '<%=luci.dispatcher.build_url("web", "custom", "api")%>';
-    var pollTimer = null;
-    var overviewTimer = null;
-    var currentView = 'overview';
     var overviewLoading = false;
     var overviewUpdatedAt = null;
     var overviewFailed = false;
@@ -578,7 +566,7 @@ body.cp-layout { margin: 0; }
     $('#device-search').on('input', renderDevices);
 
     function refreshDevices(force) {
-        if (deviceLoading && !force) return;
+        if (deviceLoading) return;
         var request = ++deviceRequest;
         deviceLoading = true;
         $('#device-list-status').text('Đang cập nhật…');
@@ -711,15 +699,9 @@ body.cp-layout { margin: 0; }
         return !document.hidden && document.visibilityState !== 'hidden';
     }
 
-    function scheduleNextPoll() {
-        clearTimeout(pollTimer);
-        pollTimer = null;
-        if (!pageVisible()) return;
-        if (currentView === 'health') pollTimer = setTimeout(function() { refreshStatus(true); }, pollDelayMs);
-    }
+    function scheduleNextPoll() { /* No automatic polling. */ }
 
     function showOverviewTime() {
-        if (currentView !== 'overview') return;
         $('#cp-stale-badge').text(overviewUpdatedAt ? 'Dữ liệu cũ' : 'Chưa lấy được dữ liệu').toggle(overviewFailed);
         $('#cp-last-updated').text(overviewUpdatedAt ? 'Cập nhật lúc ' + fmtClock(overviewUpdatedAt) : (overviewFailed ? '' : 'Đang cập nhật…'));
     }
@@ -727,7 +709,6 @@ body.cp-layout { margin: 0; }
     function refreshOverview(manual) {
         if (overviewLoading) return;
         overviewLoading = true;
-        clearTimeout(overviewTimer);
         showOverviewTime();
         apiCall({ action: 'panel_overview' }, function(err, data) {
             overviewLoading = false;
@@ -746,9 +727,7 @@ body.cp-layout { margin: 0; }
                 $('#tr-month-total').text(month.month ? fmtBytes((Number(month.rx) || 0) + (Number(month.tx) || 0)) : '—');
             }
             showOverviewTime();
-            if (currentView === 'overview' && pageVisible()) {
-                overviewTimer = setTimeout(function() { refreshOverview(false); }, 30000);
-            }
+
         });
     }
 
@@ -756,31 +735,28 @@ body.cp-layout { margin: 0; }
         clearTimeout(slowRecheckTimer);
         slowRecheckTimer = setTimeout(function() {
             slowRecheckTimer = null;
-            if (pageVisible() && currentView === 'tools' && $('#cp-services').prop('open')) {
+            if (pageVisible() && $('#cp-services').prop('open')) {
                 refreshStatus(true);
             }
         }, 2500);
     }
 
     function refreshStatus(silent) {
-        if (currentView === 'overview' || currentView === 'devices') return;
-        var systemOnly = currentView === 'health';
+        var systemOnly = false;
         if (statusInFlight) {
             statusPending = true;
             if (!silent) statusPendingManual = true;
             return;
         }
-        clearTimeout(pollTimer);
-        pollTimer = null;
         statusInFlight = true;
         apiCall({ action: systemOnly ? 'panel_system' : 'panel_settings' }, function(err, data) {
             statusInFlight = false;
             if (err || !data || !data.ok) {
-                if (systemOnly && currentView === 'health') {
+                if (systemOnly) {
                     $('#cp-stale-badge').text(hasValidStatus ? 'Dữ liệu cũ' : 'Chưa lấy được dữ liệu').show();
                     if (lastUpdatedAt) $('#cp-last-updated').text('Cập nhật lúc ' + fmtClock(lastUpdatedAt));
                 }
-                if (!systemOnly && currentView === 'tools' && $('#cp-services').prop('open')) $('#cp-service-status').text('Không cập nhật được trạng thái dịch vụ.');
+                if (!systemOnly && $('#cp-services').prop('open')) $('#cp-service-status').text('Không cập nhật được trạng thái dịch vụ.');
                 pollDelayMs = Math.min(30000, pollDelayMs * 2);
                 if (!silent) toast('Không tải được trạng thái router', true);
             } else {
@@ -789,7 +765,7 @@ body.cp-layout { margin: 0; }
                     hasValidStatus = true;
                     lastUpdatedAt = updatedAt;
                     pollDelayMs = 12000;
-                    if (currentView === 'health') {
+                    if (true) {
                         $('#cp-stale-badge').hide();
                         $('#cp-last-updated').text('Cập nhật lúc ' + fmtClock(lastUpdatedAt));
                     }
@@ -805,7 +781,7 @@ body.cp-layout { margin: 0; }
                 statusPending = false;
                 statusPendingManual = false;
                 refreshStatus(!nextManual);
-            } else if (systemOnly && currentView === 'health') {
+            } else if (false) {
                 scheduleNextPoll();
             }
         });
@@ -834,7 +810,7 @@ body.cp-layout { margin: 0; }
         lastServiceStates = svcs;
         var svcDetails = data.service_details || {};
         $('#svc-mihome-badge').text(svcs.mihome ? 'Đang hoạt động' : 'Đã dừng').attr('class', 'cp-badge ' + (svcs.mihome ? 'cp-badge-ok' : 'cp-badge-warn'));
-        if (currentView === 'tools' && $('#cp-services').prop('open')) {
+        if ($('#cp-services').prop('open')) {
             renderServiceRows('svc-group-a', GROUP_A, svcs, svcDetails);
             renderServiceRows('svc-group-b', GROUP_B, svcs, svcDetails);
             if (!serviceBusy) {
@@ -953,8 +929,8 @@ body.cp-layout { margin: 0; }
                 var msg = 'Đã lưu DNS ' + preset.toUpperCase();
                 if (res.dns_check === 'unverified') msg += ' · Chưa xác minh được phân giải';
                 toast(msg);
-                if (currentView === 'network') loadNetworkSettings(true);
-                if (currentView === 'overview') refreshOverview(false);
+                if ($('#cp-dns-options').prop('open')) loadNetworkSettings(true);
+                refreshOverview(false);
             } else {
                 toast((res && res.err) || 'Không đổi được DNS', true);
             }
@@ -1317,82 +1293,34 @@ body.cp-layout { margin: 0; }
         });
     }
 
+    // Load once on entry; only Refresh triggers another full read-only snapshot.
     function refreshView(manual) {
         if (!pageVisible()) return;
-        if (currentView === 'overview') refreshOverview(manual);
-        if (currentView === 'devices') {
-            refreshDevices();
-            refreshStockNames();
-        }
-        if (currentView === 'network') {
-            loadNetworkSettings();
-            if ($('#cp-dns-options').prop('open')) refreshStatus(!manual);
-        }
-        if (currentView === 'health') {
-            refreshStatus(!manual);
-            if ($('#router-health-box').prop('open')) loadRouterHealth();
-        }
-        if (currentView === 'tools') {
-            if ($('#cp-wireless').prop('open')) loadRadios();
-            if ($('#cp-services, #cp-sync, #cp-watchdog, #cp-wireless, #cp-firmware').filter('[open]').length) {
-                refreshStatus(!manual);
-            }
-        }
+        refreshOverview(!!manual);
+        refreshStatus(!manual);
+        if ($('#router-health-box').prop('open')) loadRouterHealth();
+        if ($('#cp-dns-options').prop('open')) loadNetworkSettings();
+        // Never fetch the duplicated device inventory on initial load / Refresh.
     }
 
-    function updateRefreshVisibility() {
-        var toolsOpen = $('#cp-services, #cp-sync, #cp-watchdog, #cp-wireless, #cp-firmware').filter('[open]').length;
-        $('#btn-refresh').prop('hidden', currentView === 'tools' && !toolsOpen);
-    }
-
-    $('.cp-wrap').on('click', '[data-view]', function() {
-        var view = $(this).data('view');
-        var section = document.getElementById('cp-view-' + view);
-        if (!section) return;
-        clearTimeout(pollTimer);
-        clearTimeout(overviewTimer);
-        currentView = view;
-        $('.cp-nav button').removeAttr('aria-current').filter('[data-view="' + view + '"]').attr('aria-current', 'page');
-        $('.cp-panel').prop('hidden', true);
-        section.hidden = false;
-        $('#cp-stale-badge').hide();
-        $('#cp-last-updated').text('');
-        updateRefreshVisibility();
-        var target = document.getElementById($(this).data('open') || '');
-        if (view === 'overview') {
-            showOverviewTime();
-            $('.cp-nav button[data-view="overview"]').focus();
-        } else if (target) {
-            var wasOpen = target.open;
-            target.open = true;
-            target.querySelector('summary').focus();
-            if (!wasOpen) return; // The toggle handler loads the section.
-        } else {
-            section.querySelector('h2').focus();
+    $('#cp-device-manager').on('toggle', function() {
+        if (this.open) refreshDevices();
+        else {
+            knownDevices = [];
+            haveDeviceList = false;
+            renderedDevices = '';
+            $('#device-list-body').empty();
         }
-        refreshView(false);
     });
-
     $('#cp-dns-options').on('toggle', function() {
-        if (this.open && currentView === 'network') refreshStatus(true);
+        if (this.open) loadNetworkSettings();
     });
-    $('#cp-view-tools > .cp-disclosure').on('toggle', function() {
-        if (currentView !== 'tools') return;
-        if (this.open) $(this).siblings('.cp-disclosure[open]').prop('open', false);
-        updateRefreshVisibility();
-        if (this.open) refreshView(false);
+    $('#cp-wireless').on('toggle', function() {
+        if (this.open) loadRadios();
     });
-
-    document.addEventListener('visibilitychange', function() {
-        if (document.hidden || document.visibilityState === 'hidden') {
-            clearTimeout(pollTimer);
-            clearTimeout(overviewTimer);
-            pollTimer = null;
-        } else {
-            refreshView(false);
-        }
+    $('#cp-sync, #cp-watchdog, #cp-firmware').on('toggle', function() {
+        if (this.open) refreshStatus(true);
     });
-
     refreshView(false);
 })();
 </script>
