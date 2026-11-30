@@ -54,6 +54,58 @@
     .diagnostic-grid dt{font-size:12px;color:var(--muted)}.diagnostic-grid dd{margin:3px 0 0;font-weight:680;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
     .footnote{color:var(--quiet);font-size:12px;margin:24px 0 0}
     .chart-fallback{padding:20px;color:var(--warning);border:1px dashed var(--border);border-radius:12px}
+    /* Compact desktop: preserve readable type while removing repeated headings and panels. */
+    .wrap{max-width:1360px;padding:12px 20px 18px}
+    .hd{min-height:50px;align-items:center;gap:12px;margin:0 0 10px;padding:0 0 9px}
+    .hd-title{display:flex;align-items:baseline;gap:12px;flex-wrap:wrap}
+    .hd h1{font-size:22px;line-height:1.2;white-space:nowrap}
+    .eyebrow{font-size:11px;margin:0}
+    .header-status{flex-direction:row;align-items:center;justify-content:flex-end;flex-wrap:wrap;gap:10px;text-align:right}
+    .status-item{gap:5px}.status-value{font-size:13px}
+    .dashboard-layout{display:grid;grid-template-rows:auto auto minmax(0,1fr) auto auto;gap:10px}
+    .grid-3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
+    .grid-2{gap:10px}.card{padding:12px 16px;border-radius:12px}
+    .kpi-card{border-top-width:2px}
+    .kpi-label{font-size:11px;margin-bottom:3px;letter-spacing:.04em}
+    .kpi-val{font-size:26px}
+    .kpi-sub{font-size:12px;margin-top:3px;line-height:1.35}
+    .meter{height:7px;margin-top:8px}
+    .chart-box{height:clamp(190px,27vh,236px);min-height:0}
+    .chart-panel .card-hd{margin-bottom:5px}
+    .chart-panel .kpi-sub{margin:0 0 4px}
+    .chart-panel h3{font-size:14px}
+    .device-card{padding:10px 14px}
+    .device-layout{gap:15px;flex-wrap:nowrap}
+    .device-total{font-size:27px}
+    .device-main{flex:1}
+    .device-bar{height:13px;margin:4px 0 7px}
+    .device-legend{gap:4px 16px}
+    .device-legend li{font-size:12px}
+    #device-note{font-size:11px;margin-top:5px}
+    .detail-row{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+    .details-panel{margin:0;padding:0 12px;border-radius:10px;min-width:0}
+    .details-panel summary{padding:9px 0;min-height:40px;font-size:13px}
+    .detail-content{max-height:270px;overflow:auto;padding:8px 0}
+    .diagnostic-grid{padding:6px 0;gap:8px}
+    .footnote{margin:6px 0 0;font-size:11px;line-height:1.3}
+    @media(max-width:1050px){.grid-3{grid-template-columns:repeat(3,minmax(0,1fr))}.wrap{padding:12px 16px 18px}.hd-title{gap:5px}.header-status{gap:8px}}
+    @media(max-width:700px){
+      .wrap{padding:14px 12px 22px}
+      .hd{align-items:flex-start;flex-wrap:wrap}
+      .hd-title{display:block}.hd h1{font-size:23px}
+      .header-status{justify-content:flex-start;text-align:left}
+      .dashboard-layout{gap:10px}
+      .grid-3{grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
+      .grid-3 .card{padding:10px 8px}
+      .grid-3 .kpi-val{font-size:clamp(19px,5vw,24px)}
+      .grid-2,.detail-row{grid-template-columns:minmax(0,1fr)}
+      .card{padding:12px}.chart-box{height:230px}
+      .device-layout{align-items:flex-start;gap:10px}
+      .device-total{font-size:24px}
+      .device-legend{gap:3px 9px}
+      .device-legend li{font-size:11px}
+    }
+    @media(max-width:390px){.grid-3{grid-template-columns:repeat(3,minmax(0,1fr))}.grid-3 .kpi-label{font-size:10px}.header-status .status-value{font-size:12px}}
     @media(max-width:1050px){.grid-4{grid-template-columns:repeat(2,minmax(0,1fr))}}
     @media(max-width:700px){.wrap{padding:18px 14px 40px}.hd{gap:12px}.header-status{align-items:flex-start;text-align:left}.grid-4,.grid-2{grid-template-columns:minmax(0,1fr)}.card{padding:16px}.status-strip{padding:14px}.status-sep{display:none}.status-item{width:calc(50% - 8px)}.diagnostic-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.section-head{align-items:flex-start;flex-direction:column;gap:2px}.chart-box{height:240px}.badge{max-width:100%}}
     @media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}}
@@ -63,52 +115,82 @@
   <a class="skip" href="#main">Skip to dashboard</a>
   <div class="wrap">
     <header class="hd">
-      <div><span class="eyebrow">Network observability / CR8806</span><h1>Router overview</h1><p class="lead">Traffic, connectivity, and hardware health in one place</p></div>
-      <div class="header-status"><span id="status-badge" class="badge off" role="status" aria-live="polite">Checking connection…</span><span class="lead">Data supplied by your router</span></div>
+      <div class="hd-title">
+        <h1>CR8806 Dashboard</h1>
+        <span class="eyebrow">Network monitor</span>
+      </div>
+      <div class="header-status" aria-label="Router status">
+        <span id="status-badge" class="badge off" role="status" aria-live="polite">Checking connection…</span>
+        <span class="status-item"><span class="status-label">Ping</span><span class="status-value" id="kpi-ping">—</span></span>
+        <span class="status-item"><span class="status-label">Uptime</span><span class="status-value" id="kpi-uptime">—</span></span>
+      </div>
     </header>
-    <main id="main">
-      <section class="status-strip" aria-label="Router connection status">
-        <div class="status-item"><span class="status-label">Ping</span><span class="status-value" id="kpi-ping">—</span></div><span class="status-sep" aria-hidden="true"></span>
-        <div class="status-item"><span class="status-label">Uptime</span><span class="status-value" id="kpi-uptime">—</span></div><span class="status-sep" aria-hidden="true"></span>
-        <div class="status-item"><span class="status-label">Last report</span><span class="status-value" id="kpi-last-report">—</span></div>
+    <main id="main" class="dashboard-layout">
+      <section class="grid-3" aria-label="Hardware health">
+        <article class="card kpi-card">
+          <div class="kpi-label">CPU</div><div class="kpi-val" id="kpi-cpu">—</div>
+          <div class="meter" role="progressbar" id="meter-cpu" aria-label="CPU usage" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><div class="meter-fill cpu" id="fill-cpu"></div></div>
+        </article>
+        <article class="card kpi-card">
+          <div class="kpi-label">RAM</div><div class="kpi-val" id="kpi-ram">—</div>
+          <div class="meter" role="progressbar" id="meter-ram" aria-label="RAM usage" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><div class="meter-fill ram" id="fill-ram"></div></div>
+        </article>
+        <article class="card kpi-card">
+          <div class="kpi-label">Temperature</div><div class="kpi-val" id="kpi-temp">—</div>
+          <div class="kpi-sub">°C · most recent sample</div>
+        </article>
       </section>
-      <div class="section-head"><h2>Hardware health</h2><p>Latest router measurements · no historical chart</p></div>
-      <section class="grid-4" aria-label="Hardware metrics">
-        <article class="card kpi-card"><div class="kpi-label">CPU usage</div><div class="kpi-val" id="kpi-cpu">—</div><div class="meter" role="progressbar" id="meter-cpu" aria-label="CPU usage" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><div class="meter-fill cpu" id="fill-cpu"></div></div></article>
-        <article class="card kpi-card"><div class="kpi-label">RAM usage</div><div class="kpi-val" id="kpi-ram">—</div><div class="meter" role="progressbar" id="meter-ram" aria-label="RAM usage" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><div class="meter-fill ram" id="fill-ram"></div></div></article>
-        <article class="card kpi-card"><div class="kpi-label">Temperature</div><div class="kpi-val" id="kpi-temp">—</div><div class="kpi-sub">Measured °C · no arbitrary safety threshold</div></article>
-        <article class="card kpi-card"><div class="kpi-label">Connected clients</div><div class="kpi-val" id="kpi-clients">—</div><div class="kpi-sub" id="kpi-interface">Interface: —</div></article>
-      </section>
-      <div class="section-head"><h2>Connected devices</h2><p>Connection type · latest measurement</p></div>
-      <section class="card" aria-label="Client connection distribution">
-        <div class="device-layout">
-          <div><div class="device-total" id="clients-total">—</div><div class="kpi-sub">Connected devices</div></div>
-          <div class="device-main">
-            <div class="device-bar" id="device-bar" role="img" aria-label="Connection distribution is unavailable"></div>
-            <ul class="device-legend" id="device-legend"><li>Waiting for connection data</li></ul>
-            <p class="kpi-sub" id="device-note">Groups indicate connection type, not phone or laptop models.</p>
-          </div>
-        </div>
-      </section>
-      <div class="section-head"><h2>Network traffic</h2><p>Download and upload · GB</p></div>
-      <section class="grid-2" aria-label="Traffic summary">
+      <section class="grid-2" aria-label="Traffic totals">
         <article class="card kpi-card"><div class="kpi-label">Today</div><div class="kpi-val" id="kpi-today">— GB</div><div class="kpi-sub" id="kpi-today-sub">Awaiting data</div></article>
         <article class="card kpi-card"><div class="kpi-label">This month</div><div class="kpi-val" id="kpi-month">— GB</div><div class="kpi-sub" id="kpi-month-sub">Awaiting data</div><div class="kpi-sub" id="kpi-month-forecast"></div></article>
       </section>
-      <section class="grid-2" style="margin-top:14px" aria-label="Traffic charts">
-        <article class="card"><div class="card-hd"><h3>Daily traffic · 30 days</h3></div><div class="kpi-sub" id="traffic-coverage"></div><div class="chart-box"><canvas id="chart-daily" role="img" aria-label="Stacked daily download and upload traffic in GB, with absent days shown as gaps."></canvas></div></article>
-        <article class="card"><div class="card-hd"><h3>Monthly traffic</h3></div><p class="kpi-sub">The current month is still in progress.</p><div class="chart-box"><canvas id="chart-monthly" role="img" aria-label="Stacked monthly download and upload traffic in GB; exact totals are listed below."></canvas></div></article>
+      <section class="grid-2" aria-label="Network traffic charts">
+        <article class="card chart-panel">
+          <div class="card-hd"><h3>Daily traffic · 30 days</h3></div>
+          <div class="kpi-sub" id="traffic-coverage"></div>
+          <div class="chart-box"><canvas id="chart-daily" role="img" aria-label="Stacked daily download and upload traffic in GB; missing dates are not zero."></canvas></div>
+        </article>
+        <article class="card chart-panel">
+          <div class="card-hd"><h3>Monthly traffic</h3></div>
+          <div class="kpi-sub">The current month is still in progress.</div>
+          <div class="chart-box"><canvas id="chart-monthly" role="img" aria-label="Stacked monthly download and upload traffic in GB; exact totals in monthly summary."></canvas></div>
+        </article>
       </section>
-      <div class="section-head"><h2>Monthly summary</h2><p>Exact recorded traffic</p></div>
-      <section class="card"><div class="table-region" role="region" aria-label="Monthly traffic data" tabindex="0"><table><thead><tr><th scope="col">Month</th><th scope="col">Download (GB)</th><th scope="col">Upload (GB)</th><th scope="col">Total (GB)</th></tr></thead><tbody id="tbl-monthly"><tr><td colspan="4">No data yet</td></tr></tbody></table></div></section>
-      <details class="details-panel"><summary>System diagnostics</summary><dl class="diagnostic-grid">
-        <div><dt>Last report</dt><dd id="diag-last">—</dd></div>
-        <div><dt>Interface</dt><dd id="diag-iface">—</dd></div>
-        <div><dt>Reboots in recent samples</dt><dd id="diag-reboots">—</dd></div>
-        <div><dt>Sampling gaps over 15 min</dt><dd id="diag-gaps">—</dd></div>
-        <div><dt>Unverified samples</dt><dd id="diag-unverified">—</dd></div>
-        <div><dt>Estimated or flagged days</dt><dd id="diag-baselines">—</dd></div>
-      </dl><p class="kpi-sub">Reboots and reporting gaps are inferred from recent samples, not proof of an internet outage.</p></details>
+      <section class="card device-card" aria-label="Connected devices by connection type">
+        <div class="device-layout">
+          <div><div class="device-total" id="clients-total">—</div><div class="kpi-sub">Clients</div></div>
+          <div class="device-main">
+            <div class="device-bar" id="device-bar" role="img" aria-label="Connection distribution unavailable"></div>
+            <ul class="device-legend" id="device-legend"><li>Waiting for connection data</li></ul>
+            <p class="kpi-sub" id="device-note">Grouped by connection type, not device model.</p>
+          </div>
+        </div>
+      </section>
+      <div class="detail-row" aria-label="Optional detailed reports">
+        <details class="details-panel">
+          <summary>Monthly summary</summary>
+          <div class="detail-content">
+            <div class="table-region" role="region" aria-label="Monthly traffic data" tabindex="0">
+              <table><thead><tr><th scope="col">Month</th><th scope="col">Download (GB)</th><th scope="col">Upload (GB)</th><th scope="col">Total (GB)</th></tr></thead>
+              <tbody id="tbl-monthly"><tr><td colspan="4">No data yet</td></tr></tbody></table>
+            </div>
+          </div>
+        </details>
+        <details class="details-panel">
+          <summary>System diagnostics</summary>
+          <div class="detail-content">
+            <dl class="diagnostic-grid">
+              <div><dt>Last report</dt><dd id="diag-last">—</dd></div>
+              <div><dt>Interface</dt><dd id="diag-iface">—</dd></div>
+              <div><dt>Reboots in recent samples</dt><dd id="diag-reboots">—</dd></div>
+              <div><dt>Sampling gaps over 15 min</dt><dd id="diag-gaps">—</dd></div>
+              <div><dt>Unverified samples</dt><dd id="diag-unverified">—</dd></div>
+              <div><dt>Estimated or flagged days</dt><dd id="diag-baselines">—</dd></div>
+            </dl>
+            <p class="kpi-sub">Sampling gaps do not prove an Internet outage.</p>
+          </div>
+        </details>
+      </div>
       <p class="footnote">* Estimated or needs review · Reporting status uses the latest sample (within 45 minutes), not a direct internet reachability check. Missing traffic samples are not treated as zero.</p>
     </main>
   </div>
@@ -202,7 +284,6 @@
       var value = latest.clients;
       var total = Number(value);
       var knownTotal = value !== null && value !== '' && Number.isSafeInteger(total) && total >= 0 ? total : null;
-      document.getElementById('kpi-clients').textContent = knownTotal === null ? '—' : String(knownTotal);
       document.getElementById('clients-total').textContent = knownTotal === null ? '—' : String(knownTotal);
       var raw = typeof latest.clients_band === 'string' ? latest.clients_band.trim() : '';
       var match = /^(\d+)\/(\d+)\/(\d+)\/(\d+)$/.exec(raw);
@@ -275,7 +356,7 @@
       }
     }
 
-        function renderDiagnostics(data, latest, approxDays) {
+    function renderDiagnostics(data, latest, approxDays) {
       document.getElementById('diag-unverified').textContent = String(Number(data.unverifiedCount) || 0);
       document.getElementById('diag-baselines').textContent = String(approxDays.length);
       if (!latest) return;
@@ -309,9 +390,7 @@
         updatePercent('ram', l.ram_pct);
         var temp = Number(l.temp_c);
         document.getElementById('kpi-temp').textContent = l.temp_c !== '' && l.temp_c != null && Number.isFinite(temp) ? temp.toFixed(1) + '°C' : '—';
-        document.getElementById('kpi-interface').textContent = 'Interface: ' + (l.iface || '—');
         document.getElementById('kpi-uptime').textContent = fmtUptime(l.uptime);
-        document.getElementById('kpi-last-report').textContent = l.iso || '—';
         document.getElementById('kpi-ping').textContent = typeof l.ping_ms === 'number' && Number.isFinite(l.ping_ms) ? l.ping_ms + ' ms' : 'Unavailable';
         renderClientDistribution(l);
       } else {
