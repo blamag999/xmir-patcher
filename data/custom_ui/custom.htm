@@ -152,6 +152,38 @@ body.cp-layout { margin: 0; }
 @media(max-width:1366px){.cp-bento{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}.cp-col-right{grid-column:1/-1}}
 @media(max-width:900px){.cp-bento{display:flex;flex-direction:column}.cp-column{width:100%}.cp-layout #bd{width:calc(100% - 20px)}}
 @media (prefers-reduced-motion: reduce) { .cp-bar-fill { transition: none; } }
+
+/* CR8806 Control Center Compact v2: bounded, responsive, no mirrored panels. */
+.cp-layout #bd{width:min(1200px,calc(100% - 24px));max-width:1200px;margin:10px auto 18px}
+.cp-compact{padding:10px;display:grid;gap:10px}
+.cp-compact-columns{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;align-items:start}
+.cp-compact .cp-column{display:flex;flex-direction:column;gap:10px;min-width:0;max-height:none;overflow:visible}
+.cp-compact .cp-panel{padding:10px 12px;border:1px solid var(--cp-muted-border);border-radius:10px;min-width:0}
+.cp-compact .cp-panel h2{font-size:15px;margin:0 0 7px}
+.cp-kpi-grid{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:7px}
+.cp-kpi-grid .cp-stat{padding:8px;min-width:0}
+.cp-kpi-grid .cp-stat-label{font-size:11px}
+.cp-kpi-grid .cp-stat-val{font-size:18px;overflow-wrap:anywhere}
+.cp-kpi-grid #sys-uptime{font-size:14px!important;padding-top:4px}
+.cp-compact .cp-disclosure>summary{min-height:30px;padding:5px 8px}
+.cp-compact .cp-detail-body{padding:7px}
+.cp-compact .cp-table-wrap{max-height:none;overflow:visible}
+.cp-compact .cp-service-detail{display:none}
+.cp-compact .cp-table th,.cp-compact .cp-table td{padding:5px 6px}
+.cp-compact .cp-table{font-size:12px}
+.cp-service-readonly{display:grid;grid-template-columns:1fr auto;gap:6px;align-items:center;padding:4px 6px 8px;font-size:12px}
+.cp-service-readonly span:nth-child(2){grid-column:2;grid-row:1}
+.cp-service-readonly span:nth-child(4){grid-column:2;grid-row:2}
+.cp-service-readonly span:nth-child(3){grid-column:1;grid-row:2}
+.cp-compact .cp-advanced{margin:0}
+.cp-advanced-body{padding:10px;display:grid;gap:10px;grid-template-columns:repeat(2,minmax(0,1fr))}
+.cp-advanced-body>.cp-panel{min-width:0}
+.cp-advanced-body #device-list-body{max-height:350px;overflow:auto}
+.cp-advanced-body #network-settings-content{max-height:260px;overflow:auto}
+.cp-quick-tools .cp-btn-group{margin:0}
+@media(max-width:1000px){.cp-kpi-grid{grid-template-columns:repeat(3,minmax(0,1fr))}}
+@media(max-width:760px){.cp-compact-columns,.cp-advanced-body{grid-template-columns:minmax(0,1fr)}.cp-layout #bd{width:calc(100% - 16px)}}
+@media(max-width:480px){.cp-kpi-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.cp-kpi-grid .cp-stat-val{font-size:16px}}
 </style>
 </head>
 <body class="cp-layout">
@@ -161,12 +193,14 @@ body.cp-layout { margin: 0; }
         <main class="cp-wrap" aria-labelledby="cp-page-title" lang="vi">
             <div id="cp-toast" class="cp-toast" role="status" aria-live="polite" style="display:none;"></div>
             <div class="cp-shell">
-<header class="cp-heading"><h1 id="cp-page-title">Custom Panel</h1><div class="cp-top-status"><span class="cp-badge">WAN: <strong id="cp-wan-summary">—</strong></span><span class="cp-badge">DNS: <strong id="cp-dns-summary">—</strong></span><span id="cp-nss-badge" class="cp-badge">NSS: —</span></div><div class="cp-btn-group"><span id="cp-stale-badge" class="cp-badge cp-badge-warn" style="display:none;"></span><span id="cp-last-updated" class="cp-stat-sub" role="status"></span><button class="cp-btn cp-btn-sm" id="btn-drop-cache" type="button">Giải phóng RAM cache</button><button class="cp-btn cp-btn-sm cp-btn-primary" id="btn-refresh" type="button">Làm mới</button></div></header>
-<div class="cp-bento"><div class="cp-column cp-col-left">
-<section class="cp-panel" id="cp-view-health" aria-labelledby="cp-title-health">
-                    <h2 id="cp-title-health" tabindex="-1">Sức khỏe router</h2>
+<header class="cp-heading"><h1 id="cp-page-title">CR8806 Control Center</h1><div class="cp-top-status"><span class="cp-badge">WAN: <strong id="cp-wan-summary">—</strong></span><span class="cp-badge">DNS: <strong id="cp-dns-summary">—</strong></span><span id="cp-nss-badge" class="cp-badge">NSS: —</span></div><div class="cp-btn-group"><span id="cp-stale-badge" class="cp-badge cp-badge-warn" style="display:none;"></span><span id="cp-last-updated" class="cp-stat-sub" role="status"></span><button class="cp-btn cp-btn-sm cp-btn-primary" id="btn-refresh" type="button">Làm mới</button></div></header>
+
+
+<div class="cp-compact">
+  <section class="cp-panel" id="cp-view-health" aria-labelledby="cp-title-health">
                     
-                    <div class="cp-grid-4">
+                    
+                    <div class="cp-kpi-grid">
                         <div class="cp-stat">
                             <div class="cp-stat-label">CPU</div>
                             <div class="cp-stat-val"><span id="sys-cpu">--</span>%</div>
@@ -174,7 +208,7 @@ body.cp-layout { margin: 0; }
                             <div class="cp-stat-sub">Tải trung bình: <span id="sys-load">--</span></div>
                         </div>
                         <div class="cp-stat">
-                            <div class="cp-stat-label">RAM đang dùng</div>
+                            <div class="cp-stat-label">RAM</div>
                             <div class="cp-stat-val"><span id="sys-ram-pct">--</span>%</div>
                             <div class="cp-bar"><div id="bar-ram" class="cp-bar-fill" style="width:0%"></div></div>
                             <div class="cp-stat-sub"><span id="sys-ram-detail">--</span></div>
@@ -184,11 +218,119 @@ body.cp-layout { margin: 0; }
                             <div class="cp-stat-val"><span id="sys-temp">--</span> &deg;C</div>
                         </div>
                         <div class="cp-stat">
-                            <div class="cp-stat-label">Thời gian hoạt động</div>
+                            <div class="cp-stat-label">Uptime</div>
                             <div class="cp-stat-val" id="sys-uptime" style="font-size:18px;padding-top:4px;">--</div>
                         </div>
                     </div>
-                            <details class="cp-disclosure" id="router-health-box">
+<div class="cp-stat"><div class="cp-stat-label">Download · tháng <span id="tr-month-name"></span></div><div class="cp-stat-val" id="tr-month-rx">—</div></div><div class="cp-stat"><div class="cp-stat-label">Upload · tháng</div><div class="cp-stat-val" id="tr-month-tx">—</div></div></section>
+  <div class="cp-compact-columns">
+    <div class="cp-column cp-col-left">
+      <section class="cp-panel cp-services-card"><h2>Dịch vụ Router</h2>
+        <div class="cp-service-readonly"><span>SSH</span><span id="svc-ssh-readonly" class="cp-badge">Chưa xác định</span><span>Telnet</span><span id="svc-telnet-readonly" class="cp-badge">Chưa xác định</span></div>
+        <details class="cp-disclosure" id="cp-services" open>
+                        <summary>Dịch vụ</summary>
+                        <div class="cp-detail-body">
+                            <div class="cp-toolbar">
+                                <span class="cp-stat-sub">Xiaomi Home</span><span id="svc-mihome-badge" class="cp-badge">—</span>
+                                <button class="cp-btn cp-btn-sm" id="btn-review-rec" aria-expanded="false" aria-controls="cp-service-preview" type="button" disabled>Xem đề xuất</button>
+                                <button class="cp-btn cp-btn-sm" id="btn-restore-services" type="button" disabled>Khôi phục thiết lập</button>
+                            </div>
+                            <div class="cp-service-preview" id="cp-service-preview" hidden>
+                                <p>Cấu hình đề xuất tắt các mục sau. Bạn có thể đổi riêng từng mục trong danh sách bên dưới.</p>
+                                <ul class="cp-list" id="cp-recommended-list"></ul>
+                                <div class="cp-btn-group"><button class="cp-btn cp-btn-primary cp-btn-sm" id="btn-apply-rec" type="button">Áp dụng cấu hình</button>
+                                <button class="cp-btn cp-btn-sm" id="btn-cancel-rec" type="button">Hủy</button></div>
+                            </div>
+                            <p class="cp-stat-sub" id="cp-service-status" role="status"></p>
+                            <div class="cp-table-wrap">
+                                <table class="cp-table">
+                                    <thead><tr><th scope="col">Dịch vụ</th><th scope="col">Trạng thái</th><th scope="col">Thiết lập</th></tr></thead>
+                                    <tbody id="svc-group-a"></tbody>
+                                    <tbody id="svc-group-b"></tbody>
+                                </table>
+                            </div>
+                        </div>
+                    </details>
+                    
+      </section>
+      <section class="cp-panel cp-watchdog-card"><h2>Giám sát WAN</h2><details class="cp-disclosure" id="cp-watchdog" open>
+                        <summary>Giám sát WAN</summary>
+                        <div class="cp-detail-body">
+                                <div class="cp-btn-group" style="margin-top:8px;" id="wd-buttons">
+                                    <button class="cp-btn cp-btn-sm" data-wd="off">Tắt</button>
+                                    <button class="cp-btn cp-btn-sm" data-wd="monitor">Chỉ theo dõi</button>
+                                    <button class="cp-btn cp-btn-sm" data-wd="reconnect">Tự kết nối lại</button>
+                                    <button class="cp-btn cp-btn-sm cp-btn-danger" id="btn-wd-clear" style="display:none;">Xóa lỗi</button>
+                                </div>
+                                <div class="cp-stat-sub" style="margin-top:8px;">Chỉ thử kết nối lại sau ba lần kiểm tra ICMP và HTTPS cùng thất bại. Chế độ AP/Mesh được bỏ qua.</div>
+                                <div class="cp-stat-sub" id="wd-log" style="color:#0f172a;margin-top:4px;"></div>
+                        </div>
+                    </details>
+                    </section>
+    </div>
+    <div class="cp-column cp-col-right">
+      <section class="cp-panel" id="cp-view-network" aria-labelledby="cp-title-network">
+                    <h2 id="cp-title-network" tabindex="-1">Mạng &amp; DNS</h2>
+                    <div class="cp-toolbar">
+                        <span id="network-settings-state" class="cp-stat-sub" role="status"></span>
+                    </div>
+                    <details class="cp-disclosure" id="cp-dns-options" open>
+                        <summary>Đổi DNS</summary>
+                        <div class="cp-detail-body">
+                                <div class="cp-btn-group" style="margin-top:8px;" id="dns-buttons">
+                                    <button class="cp-btn cp-btn-sm" data-dns="isp" title="DNS nhà mạng">ISP</button>
+                                    <button class="cp-btn cp-btn-sm" data-dns="adguard" title="AdGuard 94.140.14.14">AdGuard</button>
+                                    <button class="cp-btn cp-btn-sm" data-dns="cloudflare" title="Cloudflare 1.1.1.1">Cloudflare</button>
+                                    <button class="cp-btn cp-btn-sm" data-dns="google" title="Google 8.8.8.8">Google</button>
+                                    <button class="cp-btn cp-btn-sm" data-dns="quad9" title="Quad9 9.9.9.9">Quad9</button>
+                                </div>
+                                <div class="cp-stat-sub" style="margin-top:8px;">DNS công cộng gửi truy vấn đến nhà cung cấp đã chọn. Chọn DNS nhà mạng để quay về resolver của WAN.</div>
+                        </div>
+                    </details>
+                    
+                </section>
+
+      <section class="cp-panel cp-sync-card"><h2>Google Sheets</h2><details class="cp-disclosure" id="cp-sync" open>
+                        <summary>Đồng bộ Google Sheets</summary>
+                        <div class="cp-detail-body">
+                            <div class="cp-toolbar">
+                                <span id="gs-status" class="cp-badge">—</span><span id="gs-queue" class="cp-stat-sub"></span>
+                                <button class="cp-btn cp-btn-sm" id="btn-gs-test" type="button">Đồng bộ ngay</button>
+                                <span id="gs-log" class="cp-stat-sub"></span><a class="cp-link" id="tr-dashboard" target="_blank" rel="noopener noreferrer" hidden>Mở bảng lưu lượng ↗</a>
+                            </div>
+                            <details class="cp-disclosure"><summary>Cấu hình đồng bộ và link xem</summary><div class="cp-detail-body">
+                                <div class="cp-toolbar">
+                                    <label class="cp-switch"><input type="checkbox" id="chk-gsheet" aria-label="Bật đồng bộ Google Sheets"><span class="cp-slider"></span></label>
+                                    <label for="chk-gsheet">Đồng bộ Google Sheets</label>
+                                </div>
+                                <div class="cp-toolbar">
+                                    <input type="url" id="gs-url" class="cp-input cp-wide" aria-label="URL gửi dữ liệu" placeholder="URL Apps Script để gửi dữ liệu">
+                                    <input type="password" id="gs-secret" class="cp-input" aria-label="Token gửi dữ liệu" placeholder="INGEST_TOKEN (trống để giữ)" autocomplete="off">
+                                    <button class="cp-btn cp-btn-primary cp-btn-sm" id="btn-gs-save" type="button">Lưu cấu hình</button>
+                                </div>
+                                <div class="cp-toolbar">
+                                    <input type="password" id="gs-view-url" class="cp-input cp-wide" placeholder="URL xem Apps Script có VIEW_TOKEN" aria-label="URL xem bảng lưu lượng" autocomplete="off">
+                                    <button class="cp-btn cp-btn-sm" id="btn-gs-view-save" type="button">Lưu link xem</button>
+                                    <button class="cp-btn cp-btn-sm" id="btn-gs-view-clear" type="button">Quên link</button>
+                                </div>
+                                <p class="cp-stat-sub">Link xem được lưu trong trình duyệt này.</p>
+                            </div></details>
+                            <details class="cp-disclosure"><summary>Bảo trì hàng đợi</summary><div class="cp-detail-body">
+                                <button class="cp-btn cp-btn-sm cp-btn-danger" id="btn-gs-clear-q" type="button">Xóa mẫu chưa gửi</button>
+                            </div></details>
+                        </div>
+                    </details>
+                    </section>
+      <section class="cp-panel cp-quick-tools"><h2>Công cụ nhanh</h2>
+        <div class="cp-btn-group"><button class="cp-btn cp-btn-sm" id="btn-quick-ip" type="button">Public IP / NAT</button>
+        <button class="cp-btn cp-btn-sm" id="btn-quick-backup" type="button">Sao lưu</button></div>
+      </section>
+    </div>
+  </div>
+  <details class="cp-disclosure cp-advanced" id="cp-advanced">
+    <summary>Advanced · Công cụ và cấu hình nâng cao</summary>
+    <div class="cp-advanced-body">
+      <section class="cp-panel"><h2>System</h2><details class="cp-disclosure" id="router-health-box">
                         <summary>Bộ nhớ, tiến trình và lịch thu thập</summary>
                                 <div class="cp-detail-body">
                                     <div class="cp-btn-group" style="margin-bottom:10px;">
@@ -224,31 +366,8 @@ body.cp-layout { margin: 0; }
                                         </tbody>
                                     </table></div>
                                 </div>
-                            </details>
-                </section>
-<section class="cp-panel" id="cp-view-network" aria-labelledby="cp-title-network">
-                    <h2 id="cp-title-network" tabindex="-1">Cấu hình mạng đang áp dụng</h2>
-                    <div class="cp-toolbar">
-                        <span id="network-settings-state" class="cp-stat-sub" role="status"></span>
-                    </div>
-                    <details class="cp-disclosure" id="cp-dns-options" open>
-                        <summary>Đổi DNS</summary>
-                        <div class="cp-detail-body">
-                                <div class="cp-btn-group" style="margin-top:8px;" id="dns-buttons">
-                                    <button class="cp-btn cp-btn-sm" data-dns="isp" title="DNS nhà mạng">ISP</button>
-                                    <button class="cp-btn cp-btn-sm" data-dns="adguard" title="AdGuard 94.140.14.14">AdGuard</button>
-                                    <button class="cp-btn cp-btn-sm" data-dns="cloudflare" title="Cloudflare 1.1.1.1">Cloudflare</button>
-                                    <button class="cp-btn cp-btn-sm" data-dns="google" title="Google 8.8.8.8">Google</button>
-                                    <button class="cp-btn cp-btn-sm" data-dns="quad9" title="Quad9 9.9.9.9">Quad9</button>
-                                </div>
-                                <div class="cp-stat-sub" style="margin-top:8px;">DNS công cộng gửi truy vấn đến nhà cung cấp đã chọn. Chọn DNS nhà mạng để quay về resolver của WAN.</div>
-                        </div>
-                    </details>
-                    <div id="network-settings-content"></div>
-                </section>
-</div><div class="cp-column cp-col-middle">
-<section class="cp-panel cp-traffic" id="cp-view-overview"><h2>Lưu lượng tháng <small id="tr-month-name"></small></h2><div class="cp-traffic-totals"><strong id="tr-month-total">—</strong><span>↓ RX <b id="tr-month-rx">—</b></span><span>↑ TX <b id="tr-month-tx">—</b></span><a class="cp-link" id="tr-dashboard" target="_blank" rel="noopener noreferrer" hidden>Mở bảng lưu lượng ↗</a></div></section>
-<section class="cp-panel"><h2>Thiết bị trong mạng</h2><p class="cp-stat-sub">Xem danh sách thường dùng trên giao diện Xiaomi gốc.</p><details class="cp-disclosure" id="cp-device-manager"><summary>Trust / Pause / Resume / Wake-on-LAN</summary><div class="cp-detail-body"><section class="cp-panel" id="cp-view-devices" aria-labelledby="cp-title-devices">
+                            </details></section>
+      <section class="cp-panel"><h2>Thiết bị</h2><section class="cp-panel"><h2>Thiết bị trong mạng</h2><p class="cp-stat-sub">Xem danh sách thường dùng trên giao diện Xiaomi gốc.</p><details class="cp-disclosure" id="cp-device-manager"><summary>Trust / Pause / Resume / Wake-on-LAN</summary><div class="cp-detail-body"><section class="cp-panel" id="cp-view-devices" aria-labelledby="cp-title-devices">
                     <h2 id="cp-title-devices" tabindex="-1">Thiết bị trong mạng</h2>
                     <div class="cp-toolbar">
                         <input type="search" id="device-search" class="cp-input" aria-label="Tìm thiết bị" placeholder="Tìm theo tên, IP hoặc MAC"><button type="button" id="btn-refresh-devices" class="cp-btn cp-btn-sm">Cập nhật thiết bị</button>
@@ -276,64 +395,9 @@ body.cp-layout { margin: 0; }
                         </div>
                     </details>
                 </section></div></details></section>
-</div><div class="cp-column cp-col-right">
-<section class="cp-panel" id="cp-view-tools" aria-labelledby="cp-title-tools">
-                    <h2 id="cp-title-tools" tabindex="-1">Công cụ</h2>
-                    <details class="cp-disclosure" id="cp-services" open>
-                        <summary>Dịch vụ</summary>
-                        <div class="cp-detail-body">
-                            <div class="cp-toolbar">
-                                <span class="cp-stat-sub">Xiaomi Home</span><span id="svc-mihome-badge" class="cp-badge">—</span>
-                                <button class="cp-btn cp-btn-sm" id="btn-review-rec" aria-expanded="false" aria-controls="cp-service-preview" type="button" disabled>Xem đề xuất</button>
-                                <button class="cp-btn cp-btn-sm" id="btn-restore-services" type="button" disabled>Khôi phục thiết lập</button>
-                            </div>
-                            <div class="cp-service-preview" id="cp-service-preview" hidden>
-                                <p>Cấu hình đề xuất tắt các mục sau. Bạn có thể đổi riêng từng mục trong danh sách bên dưới.</p>
-                                <ul class="cp-list" id="cp-recommended-list"></ul>
-                                <div class="cp-btn-group"><button class="cp-btn cp-btn-primary cp-btn-sm" id="btn-apply-rec" type="button">Áp dụng cấu hình</button>
-                                <button class="cp-btn cp-btn-sm" id="btn-cancel-rec" type="button">Hủy</button></div>
-                            </div>
-                            <p class="cp-stat-sub" id="cp-service-status" role="status"></p>
-                            <div class="cp-table-wrap">
-                                <table class="cp-table">
-                                    <thead><tr><th scope="col">Dịch vụ</th><th scope="col">Trạng thái</th><th scope="col">Thiết lập</th></tr></thead>
-                                    <tbody id="svc-group-a"></tbody>
-                                    <tbody id="svc-group-b"></tbody>
-                                </table>
-                            </div>
-                        </div>
-                    </details>
-                    <details class="cp-disclosure" id="cp-sync">
-                        <summary>Đồng bộ Google Sheets</summary>
-                        <div class="cp-detail-body">
-                            <div class="cp-toolbar">
-                                <span id="gs-status" class="cp-badge">—</span><span id="gs-queue" class="cp-stat-sub"></span>
-                                <button class="cp-btn cp-btn-sm" id="btn-gs-test" type="button">Đồng bộ ngay</button>
-                                <span id="gs-log" class="cp-stat-sub"></span>
-                            </div>
-                            <details class="cp-disclosure"><summary>Cấu hình đồng bộ và link xem</summary><div class="cp-detail-body">
-                                <div class="cp-toolbar">
-                                    <label class="cp-switch"><input type="checkbox" id="chk-gsheet" aria-label="Bật đồng bộ Google Sheets"><span class="cp-slider"></span></label>
-                                    <label for="chk-gsheet">Đồng bộ Google Sheets</label>
-                                </div>
-                                <div class="cp-toolbar">
-                                    <input type="url" id="gs-url" class="cp-input cp-wide" aria-label="URL gửi dữ liệu" placeholder="URL Apps Script để gửi dữ liệu">
-                                    <input type="password" id="gs-secret" class="cp-input" aria-label="Token gửi dữ liệu" placeholder="INGEST_TOKEN (trống để giữ)" autocomplete="off">
-                                    <button class="cp-btn cp-btn-primary cp-btn-sm" id="btn-gs-save" type="button">Lưu cấu hình</button>
-                                </div>
-                                <div class="cp-toolbar">
-                                    <input type="password" id="gs-view-url" class="cp-input cp-wide" placeholder="URL xem Apps Script có VIEW_TOKEN" aria-label="URL xem bảng lưu lượng" autocomplete="off">
-                                    <button class="cp-btn cp-btn-sm" id="btn-gs-view-save" type="button">Lưu link xem</button>
-                                    <button class="cp-btn cp-btn-sm" id="btn-gs-view-clear" type="button">Quên link</button>
-                                </div>
-                                <p class="cp-stat-sub">Link xem được lưu trong trình duyệt này.</p>
-                            </div></details>
-                            <details class="cp-disclosure"><summary>Bảo trì hàng đợi</summary><div class="cp-detail-body">
-                                <button class="cp-btn cp-btn-sm cp-btn-danger" id="btn-gs-clear-q" type="button">Xóa mẫu chưa gửi</button>
-                            </div></details>
-                        </div>
-                    </details>
-                    <details class="cp-disclosure" id="cp-diagnostics">
+</section>
+      <section class="cp-panel"><h2>Mạng chi tiết</h2><details class="cp-disclosure" id="cp-network-details"><summary>Thông số mạng đang áp dụng</summary><div id="network-settings-content"></div></details></section>
+      <section class="cp-panel"><h2>Chẩn đoán</h2><details class="cp-disclosure" id="cp-diagnostics">
                         <summary>Chẩn đoán kết nối</summary>
                         <div class="cp-detail-body">
                             <div class="cp-btn-group" style="margin-bottom:6px;">
@@ -346,20 +410,8 @@ body.cp-layout { margin: 0; }
                             <pre id="diag-output" class="cp-output" style="display:none;"></pre>
                         </div>
                     </details>
-                    <details class="cp-disclosure" id="cp-watchdog">
-                        <summary>Giám sát WAN</summary>
-                        <div class="cp-detail-body">
-                                <div class="cp-btn-group" style="margin-top:8px;" id="wd-buttons">
-                                    <button class="cp-btn cp-btn-sm" data-wd="off">Tắt</button>
-                                    <button class="cp-btn cp-btn-sm" data-wd="monitor">Chỉ theo dõi</button>
-                                    <button class="cp-btn cp-btn-sm" data-wd="reconnect">Tự kết nối lại</button>
-                                    <button class="cp-btn cp-btn-sm cp-btn-danger" id="btn-wd-clear" style="display:none;">Xóa lỗi</button>
-                                </div>
-                                <div class="cp-stat-sub" style="margin-top:8px;">Chỉ thử kết nối lại sau ba lần kiểm tra ICMP và HTTPS cùng thất bại. Chế độ AP/Mesh được bỏ qua.</div>
-                                <div class="cp-stat-sub" id="wd-log" style="color:#0f172a;margin-top:4px;"></div>
-                        </div>
-                    </details>
-                    <details class="cp-disclosure" id="cp-wireless">
+                    </section>
+      <section class="cp-panel"><h2>Wi-Fi</h2><details class="cp-disclosure" id="cp-wireless">
                         <summary>Kênh và vùng Wi‑Fi</summary>
                         <div class="cp-detail-body">
                             <h3 class="cp-sec-title">Kênh Wi‑Fi</h3>
@@ -378,14 +430,16 @@ body.cp-layout { margin: 0; }
                                 <div class="cp-stat-sub" style="margin-top:8px;">Chọn vùng nơi router đang hoạt động. Khi thay đổi, Wi‑Fi có thể ngắt tạm thời.</div>
                         </div>
                     </details>
-                    <details class="cp-disclosure" id="cp-backup">
+                    </section>
+      <section class="cp-panel"><h2>Sao lưu</h2><details class="cp-disclosure" id="cp-backup">
                         <summary>Sao lưu cấu hình</summary>
                         <div class="cp-detail-body">
                             <p class="cp-stat-sub">Tệp sao lưu có thể chứa thông tin đăng nhập Wi‑Fi và WAN. Lưu ở nơi riêng tư.</p>
                             <a class="cp-btn cp-btn-sm" href="<%=luci.dispatcher.build_url("web", "custom", "backup")%>">Tải bản sao lưu (.tar.gz)</a>
                         </div>
                     </details>
-                    <details class="cp-disclosure" id="cp-firmware">
+                    </section>
+      <section class="cp-panel"><h2>Firmware</h2><details class="cp-disclosure" id="cp-firmware">
                         <summary>Tùy chọn firmware</summary>
                         <div class="cp-detail-body">
                                     <div class="cp-btn-group">
@@ -398,7 +452,10 @@ body.cp-layout { margin: 0; }
                         </div>
                     </details>
                 </section>
-</div></div>
+    </div>
+  </details>
+  <span id="tr-month-total" hidden>—</span>
+</div>
             </div>
         </main>
     </div>
