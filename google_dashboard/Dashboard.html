@@ -55,7 +55,7 @@
     .footnote{color:var(--quiet);font-size:12px;margin:24px 0 0}
     .chart-fallback{padding:20px;color:var(--warning);border:1px dashed var(--border);border-radius:12px}
     /* Compact desktop: preserve readable type while removing repeated headings and panels. */
-    .wrap{max-width:1360px;padding:12px 20px 18px}
+    .wrap{max-width:1200px;padding:12px 20px 18px}
     .hd{min-height:50px;align-items:center;gap:12px;margin:0 0 10px;padding:0 0 9px}
     .hd-title{display:flex;align-items:baseline;gap:12px;flex-wrap:wrap}
     .hd h1{font-size:22px;line-height:1.2;white-space:nowrap}
@@ -242,7 +242,7 @@
           label: label,
           data: entries.map(function(entry) { return entry ? entry[key] : null; }),
           backgroundColor: color,
-          maxBarThickness: daily ? (entries.filter(Boolean).length <= 3 ? 30 : 22) : 44,
+          maxBarThickness: daily ? (entries.filter(Boolean).length <= 3 ? 30 : (entries.filter(Boolean).length <= 15 ? 22 : 14)) : 44,
           borderRadius: daily ? 4 : 0,
           borderSkipped: false
         };
@@ -306,7 +306,30 @@
               }
             }
           }
-        }
+        },
+        plugins: daily ? [{
+          id: 'sparseTotals',
+          afterDatasetsDraw: function(chart) {
+            if (entries.filter(Boolean).length > 3) return;
+            var down = chart.getDatasetMeta(0).data;
+            var up = chart.getDatasetMeta(1).data;
+            var ctx = chart.ctx;
+            ctx.save();
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'bottom';
+            ctx.fillStyle = '#e2e8f0';
+            ctx.font = '600 11px system-ui,sans-serif';
+            entries.forEach(function(entry, i) {
+              if (!entry || !down[i] || !up[i]) return;
+              var value = Number(entry.total_gb);
+              if (!Number.isFinite(value)) return;
+              var y = Math.min(down[i].y, up[i].y);
+              ctx.fillText(value.toFixed(2) + ' GB', down[i].x,
+                Math.max(chart.chartArea.top + 13, y - 6));
+            });
+            ctx.restore();
+          }
+        }] : []
       });
     }
 
