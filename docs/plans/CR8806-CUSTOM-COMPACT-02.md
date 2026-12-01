@@ -62,12 +62,63 @@ This document supersedes the BENTO-01 layout, feature placement and Cloud Sync i
 5. Chrome desktop/mobile + router read-only resource baseline; test all permitted controls including services, DNS, Google Sheets, WOL/Pause/Resume, backup and Watchdog.
 6. Independent reviewer verdict and hardware UAT before any merge/deploy. Avoid CI/GitHub Actions; run only affected local tests.
 
-## 5. Stock Xiaomi web UI — decision boundary (not authorized scope)
+## 5. Unified product identity and Hybrid Flash + RAM architecture
 
-- **Custom Panel changes are lower risk** because they use separately registered LuCI view/controller under `web/custom`, but mistakes can still affect browser rendering and API controls; backup/rollback required.
-- **Stock Xiaomi visual changes** to copied Lua templates/CSS/images on a verified RAM overlay could be feasible; do not assume all stock JS is cosmetic. Requires inventory of actual ROM routes/assets, target file/diff, test of login, WAN/LAN, Wi-Fi, devices and recovery.
-- **Stock UI functional edits** to controllers, auth/session, JS API requests, XQFeatures, init scripts or routing are higher risk; no approval to modify. Do not overwrite squashfs ROM, replace whole stock bundles, disable Xiaomi Home management or change bind mounts without separate review.
-- For a future stock-theme task: keep the stock UI available, prefer additive CSS/isolated template modifications, use reversible RAM-only test with exact file backup + hash, retain SSH access, verify restore after reboot and minimize memory cost. Separate Task Card and independent review required.
+**Owner direction (2026-12-01): merge the Compact v2 feature delivery with a separately gated Hybrid RAM optimization. Design only at this checkpoint; no production edits or router deploy.**
+
+### 5.1 Product name
+
+- **English product/UI name: `CR8806 Control Center` (CCC).**
+- **Vietnamese UI label: `Trung tâm điều khiển CR8806`.**
+- Keep the existing `/web/custom`, `/web/custom/api`, view/controller filenames, persisted paths, script paths and external bookmarks unchanged for backward compatibility. Rename only visible title/navigation and relevant documentation at first; any route migration requires a separately scoped compatibility plan.
+- The product uses a single compact two-column 1200px dashboard, six KPI cells, service controls on left, network/sync/tools right, read-only SSH/Telnet, confirmed Wi-Fi region change, Google sampling 5m / sending 15m; see Sections 1–4 above.
+
+### 5.2 Correct interpretation: immutable ROM + sparse overrides
+
+The goal is **not** "don't load interface files into RAM at all": Linux may cache original ROM-backed files when accessed, and processes retain normal runtime memory. The actionable goal is **avoid duplicating entire static ROM directory trees into `/tmp`**. Leave unchanged files in read-only ROM (squashfs), and expose only necessary edited/new files via small Flash-backed release assets and minimal reversible mounts or a verified alternate loader path.
+
+```text
+Read-only ROM (/rom, squashfs)
+    ├─ unchanged LuCI code/templates/assets ----------------> read from ROM
+    └─ untranslated text embedded in some templates/JS ------> targeted patch once
+Persistent writable overlay (UBIFS, /overlay, /data shares one filesystem)
+    ├─ versioned release: targeted patched templates + controller/view + dictionaries
+    ├─ manifest / hashes / rollback + immutable previous release
+    └─ persistent user config in /data/xmir_custom (separate from release)
+RAM (/tmp, tmpfs)
+    ├─ only necessary runtime cache, locks, traffic samples, queue and in-flight
+    └─ optional temporary activation/test mounts; NO bulk ROM mirrors
+LuCI runtime
+    ├─ reads unmodified files directly from ROM / normal union root
+    └─ resolves only changed or newly added files through tested minimal mount strategy
+```
+
+**Existing device evidence, not theoretical savings:** `docs/CR8806_HYBRID_INVENTORY.md` on `task/CR8806-HYBRID-AUDIT-01` measured `/tmp/_usr_lib_lua_luci` **3,896 kB**, `/tmp/_usr_share_xiaoqiang` **60 kB**, third `/tmp/_usr_lib_lua_xiaoqiang` mirror absent in that configuration, and `/overlay` **17,684 kB free** at the time. These are single-instance measurements, not a promised amount of RAM recovered. `/data` and `/etc/crontabs/patches` share that same `/overlay` capacity; never double-count free space. No filesystem change may proceed without an updated peak-flash budget (current release + previous known-good + candidate staging + snapshots + safety reserve).
+
+### 5.3 Localization — dictionaries first, without per-language full copies
+
+- Preserve the **original ROM languages** and access to the original Chinese recovery locale. New languages: use single shared translatable templates, `base.en.lmo` and (to be created and verified) `base.vi.lmo`, not duplicate Chinese/English/Vietnamese HTML trees. Source repo currently has `data/base.en.po`, `data/base.ru.po` and **no `data/base.vi.po`**; translation coverage is not complete by assumption.
+- **Existing LuCI translation markers** `<%:source text%>` can select localized strings from LMO; **plain hard-coded Chinese/other labels and JavaScript literals cannot automatically be replaced by adding an LMO**. Inventory these exact strings and minimally adapt only affected templates or JS to use LuCI i18n/locale data. A per-page script dictionary is acceptable when LuCI template markers cannot safely reach JS, but require escaping and CSP compatibility tests.
+- Once text is externalized, language selection should load only the language catalog + shared assets; must not require separate full-page trees. Locale switch and fallback to ROM original need a functional test. The new Control Center's visible labels, dynamic errors and confirmation dialogs should follow the same localization contract.
+- Keep English and Vietnamese as supported added locales; do not delete stock translations or blindly remove the existing RU source. Treat language packaging as separate from runtime memory savings. Zero extra RAM is not guaranteed: dictionaries themselves and active page/process caches consume memory.
+
+### 5.4 Minimal mount/activation strategy and prohibitions
+
+- Inventory all current `sed` modifications from `data/lang_patch.sh` and XQFeatures conditional wrapper, with exact model/ROM hashes and whether destination files exist.
+- **Existing destination file:** candidate immutable corrected file -> tested single-file bind mount if compatible and safe; do not bind blindly over a file with different ROM hash.
+- **New view/controller/dictionary with absent destination:** single-file bind is **not enough** to make a missing target appear on a read-only directory. Validate the smallest viable subdirectory replacement/other loader mechanism (e.g. `controller/web`, `view/web`, `i18n`) while preserving its original files, symlinks, permissions and subdirectories. Do not claim `overlayfs` can be nested on this kernel without real proof.
+- **XQFeatures:** only activate a guarded, reversible wrapper when a supported override is actually configured. Never mirror the full module tree just to change one module.
+- Build one ROM/version-specific manifest of source/target path, presence, source hash, candidate hash, permissions, activation order and rollback action. Versioned, non-destructive migration from existing full RAM mirror; old mount is not removed until new controller, locale and SSH recoverability are verified.
+- No writes to ROM / MTD / U-Boot, no system firmware patches, no forced reboot, no modification to SSH/Telnet, WAN, LAN, Wi-Fi, Mesh, or background traffic cron as an incidental effect.
+- Fail closed on hash mismatch, mount failure, insufficient persistent free space, lock collision or boot reentry. Recovery must function without the Control Center UI and must restore the old working release or original ROM-visible resources. No arbitrary `umount -l` or deletion of mount trees while live.
+
+### 5.5 Phased delivery inside this task, with hard gates
+
+**Stream A — Compact v2 + product rename (lower risk):** deliver layout, authorization-safe controls, Wi-Fi Country confirmation, Google push 3 ticks, responsive UI and targeted tests. No Hybrid activation/mount edits.
+
+**Stream B — Hybrid package design/fixture (higher risk):** reuse the approved audit/inventory on `task/CR8806-HYBRID-AUDIT-01`, independently validate exact ROM fixture, hashes, minimal targets, translations, memory/flash budget, rollback and uninstall. Implement only in isolated candidate/staging after design and owner approval; do not merge arbitrary in-progress Hybrid branch history into the UI task.
+
+**Integration Gate:** combine A+B **only after** B's mount strategy has independent review and owner-authorized lab evidence. If B fails or is not ready, release A separately using the existing safely tested installation path; never block recovery or quietly convert a UI update into a live filesystem experiment. Keep HOLD MERGE / NO DEPLOY at this checkpoint.
 
 ## 6. Acceptance
 
@@ -78,5 +129,12 @@ This document supersedes the BENTO-01 layout, feature placement and Cloud Sync i
 - [ ] No background browser polling, no initial device inventory fetch; Advanced lazy.
 - [ ] No unintended mutation to router configs, `/data/xmir_custom`, ROM, firmware, mounts or Google Sheets history.
 - [ ] Targeted local tests + Chrome device UAT + independent approval; HOLD MERGE / NO DEPLOY.
+
+
+- [ ] Visible brand is CR8806 Control Center / Trung tâm điều khiển CR8806, but legacy routes and existing persistent configs still work.
+- [ ] Immutable original ROM assets remain readable without full copies in RAM; minimal file/subdirectory override paths are justified by ROM hash and missing-file behavior.
+- [ ] `base.vi.lmo` and `base.en.lmo` cover all adapted templates/JS and new Control Center dynamic strings; stock locale recovery proven on lab.
+- [ ] No invented memory saving; measured multi-sample MemAvailable/Shmem/SUnreclaim and mirror footprint before/after, plus peak flash budget and safe reserve.
+- [ ] Recovery independent from Control Center, verified after mount/reload/reboot/rollback/uninstall and interrupted activation, before authorizing integration or deploy.
 
 **Documentation-only checkpoint. No code change or Router modification authorized by this commit.**
