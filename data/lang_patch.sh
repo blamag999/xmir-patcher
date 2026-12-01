@@ -181,7 +181,7 @@ if [ -d "$DIR_PATCH/custom_ui" ]; then
 	fi
 	HEADER_HTM="/usr/lib/lua/luci/view/web/inc/header.htm"
 	if [ -f "$HEADER_HTM" ] && ! grep -q 'web", "custom"' "$HEADER_HTM"; then
-		sed -i 's|<li <%if string\.find(REQUEST_URI, "/prosetting") then%>class="active"<%end%>><a href="<%=luci\.dispatcher\.build_url("web","prosetting","qos")%>"><%:高级设置%></a></li>|& <li <%if string.find(REQUEST_URI, "/custom") then%>class="active"<%end%>><a href="<%=luci.dispatcher.build_url("web", "custom")%>">Custom Panel</a></li>|' "$HEADER_HTM"
+		sed -i 's|<li <%if string\.find(REQUEST_URI, "/prosetting") then%>class="active"<%end%>><a href="<%=luci\.dispatcher\.build_url("web","prosetting","qos")%>"><%:高级设置%></a></li>|& <li <%if string.find(REQUEST_URI, "/custom") then%>class="active"<%end%>><a href="<%=luci.dispatcher.build_url("web", "custom")%>">CR8806 Control Center</a></li>|' "$HEADER_HTM"
 	fi
 fi
 
