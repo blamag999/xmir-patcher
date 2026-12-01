@@ -126,7 +126,16 @@
     .traffic-details summary::after{content:'▾';font-size:18px;color:var(--accent)}
     .traffic-details[open] summary::after{content:'▴'}
     .traffic-detail-content{border-top:1px solid var(--border);padding:12px 0 16px}
-    .traffic-detail-content .grid-2{margin-bottom:12px}
+    .traffic-detail-content .grid-2{margin-bottom:12px;grid-template-columns:minmax(0,1.85fr) minmax(0,1fr)}
+    .month-summary-row{border-bottom:1px solid var(--border);padding:10px 0}
+    .month-summary-head{display:flex;justify-content:space-between;gap:12px;font-size:13px}
+    .month-summary-head strong{font-variant-numeric:tabular-nums}
+    .month-summary-track{height:9px;border-radius:7px;background:var(--raised);display:flex;overflow:hidden;margin:8px 0}
+    .month-summary-track span{display:block;height:100%}
+    .month-summary-breakdown{color:var(--muted);font-size:11px;font-variant-numeric:tabular-nums}
+    .chart-empty{display:flex;align-items:center;justify-content:center;height:100%;color:var(--muted);font-size:13px;text-align:center}
+    .chart-empty[hidden]{display:none}
+    #traffic-month:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
     .traffic-detail-content .chart-box{height:240px;min-height:180px}
     #traffic-month{color:inherit;background:#142338;border:1px solid var(--border);border-radius:6px;padding:4px 8px}
     .year-total td{font-weight:bold;border-top:2px solid var(--border);background:rgba(148,163,184,.08)}
@@ -201,12 +210,12 @@
             <article class="card chart-panel">
               <div class="card-hd"><h3 id="daily-chart-title">Daily traffic</h3><label for="traffic-month">Month <select id="traffic-month" aria-label="Select traffic month"></select></label></div>
               <div class="kpi-sub" id="traffic-coverage"></div>
-              <div class="chart-box"><canvas id="chart-daily" role="img" aria-label="Daily download and upload in GB, with missing dates shown as gaps."></canvas></div>
+              <div class="chart-box"><canvas id="chart-daily" role="img" aria-label="Daily download and upload in GB, with missing dates shown as gaps."></canvas><div class="chart-empty" id="traffic-empty" hidden>No traffic data for this month</div></div>
             </article>
             <article class="card chart-panel">
-              <div class="card-hd"><h3>Monthly traffic</h3></div>
-              <div class="kpi-sub">Current month is still in progress.</div>
-              <div class="chart-box"><canvas id="chart-monthly" role="img" aria-label="Monthly download and upload in GB; exact totals in table."></canvas></div>
+              <div class="card-hd"><h3>Monthly summary</h3></div>
+              <div class="kpi-sub">Recent months · current month in progress</div>
+              <div id="monthly-summary" aria-label="Recent monthly traffic totals"></div>
             </article>
           </section>
           <div class="table-region" role="region" aria-label="Monthly traffic data" tabindex="0">
@@ -233,7 +242,9 @@
           label: label,
           data: entries.map(function(entry) { return entry ? entry[key] : null; }),
           backgroundColor: color,
-          maxBarThickness: 44
+          maxBarThickness: daily ? (entries.filter(Boolean).length <= 3 ? 30 : 22) : 44,
+          borderRadius: daily ? 4 : 0,
+          borderSkipped: false
         };
       }
       return new Chart(document.getElementById(id), {
@@ -261,17 +272,21 @@
                 callback: function(value, index) {
                   if (!daily) return this.getLabelForValue(value);
                   var entry = entries[index];
-                  if (entry) return labels[index];
                   var day = index + 1;
-                  return [1, 7, 14, 21, 28].indexOf(day) >= 0 ? String(day) : '';
+                  return [1, 7, 14, 21, 28].indexOf(day) >= 0 ||
+                    index === entries.length - 1 ? String(day) : '';
                 }
               },
               grid: { display: false }
             },
-            y: { stacked: true, beginAtZero: true, ticks: { color: '#cbd5e1' }, grid: { color: 'rgba(148, 163, 184, 0.16)' } }
+            y: { stacked: true, beginAtZero: true, grace: daily ? '16%' : '0%',
+              ticks: { color: '#cbd5e1', maxTicksLimit: 6 },
+              grid: { color: 'rgba(148, 163, 184, 0.12)' },
+              border: { display: false } }
           },
           plugins: {
-            legend: { labels: { color: '#cbd5e1' } },
+            legend: { position: 'top', align: 'start',
+              labels: { color: '#cbd5e1', boxWidth: 10, boxHeight: 10, padding: 12 } },
             tooltip: {
               filter: function(item) {
                 return !daily || !!entries[item.dataIndex];
@@ -280,7 +295,9 @@
                 title: function(items) {
                   if (!daily || !items.length) return items.length ? items[0].label : '';
                   var entry = entries[items[0].dataIndex];
-                  return entry ? entry.date + (entry.approximate || entry.needs_review ? ' *' : '') : '';
+                  return entry ? entry.date.slice(8) + '/' + entry.date.slice(5, 7) +
+                    '/' + entry.date.slice(0, 4) +
+                    (entry.approximate || entry.needs_review ? ' *' : '') : '';
                 },
                 footer: function(items) {
                   var entry = items.length && entries[items[0].dataIndex];
@@ -309,6 +326,48 @@
         if (!entry) missing++;
       }
       return { labels: labels, entries: entries, missing: missing };
+    }
+
+    function renderMonthlySummary(monthly, currentMonth) {
+      var root = document.getElementById('monthly-summary');
+      root.textContent = '';
+      if (!monthly.length) {
+        root.textContent = 'No monthly data yet';
+        return;
+      }
+      var recent = monthly.slice().sort(function(a,b) {
+        return b.month.localeCompare(a.month);
+      }).slice(0, 3);
+      var max = Math.max.apply(null, recent.map(function(m) {
+        return Number(m.total_gb) || 0;
+      })) || 1;
+      recent.forEach(function(m) {
+        var row = document.createElement('div');
+        row.className = 'month-summary-row';
+        var header = document.createElement('div');
+        header.className = 'month-summary-head';
+        var name = document.createElement('span');
+        name.textContent = m.month + (m.month === currentMonth ? ' · In progress' : '');
+        var total = document.createElement('strong');
+        total.textContent = m.total_gb.toFixed(2) + ' GB';
+        header.appendChild(name); header.appendChild(total);
+        var track = document.createElement('div');
+        track.className = 'month-summary-track';
+        track.setAttribute('role', 'img');
+        track.setAttribute('aria-label', 'Download ' + m.rx_gb.toFixed(2) +
+          ' GB; Upload ' + m.tx_gb.toFixed(2) + ' GB');
+        ['rx_gb', 'tx_gb'].forEach(function(key, i) {
+          var bar = document.createElement('span');
+          bar.style.width = Math.max(0, Number(m[key]) / max * 100) + '%';
+          bar.style.background = i ? '#10b981' : '#3b82f6';
+          track.appendChild(bar);
+        });
+        var detail = document.createElement('div');
+        detail.className = 'month-summary-breakdown';
+        detail.textContent = '↓ ' + m.rx_gb.toFixed(2) + ' GB   ↑ ' + m.tx_gb.toFixed(2) + ' GB';
+        row.appendChild(header); row.appendChild(track); row.appendChild(detail);
+        root.appendChild(row);
+      });
     }
 
     function trafficForecast(today, daily) {
@@ -484,6 +543,7 @@
         }
       }
 
+      renderMonthlySummary(mList, month);
       var dList = DATA.dailyList || [];
       var approxDays = [];
       for (var dIdx = 0; dIdx < dList.length; dIdx++) {
@@ -534,19 +594,22 @@
         // Defer until the details element has become visible and acquired width.
         requestAnimationFrame(function() {
           if (!trafficPanel.open || chartsReady) return;
-          dailyChart = renderTrafficChart('chart-daily', days.labels, days.entries, true);
-          renderTrafficChart('chart-monthly', mList.map(function(x) {
-            return x.month + (x.month === month ? ' *' : '');
-          }), mList);
+          var hasData = days.entries.some(Boolean);
+          document.getElementById('chart-daily').style.display = hasData ? '' : 'none';
+          document.getElementById('traffic-empty').hidden = hasData;
+          if (hasData) dailyChart = renderTrafficChart('chart-daily', days.labels, days.entries, true);
           chartsReady = true;
         });
       }
       monthPicker.addEventListener('change', function() {
         days = trafficDaysByMonth(today, dList, monthPicker.value);
         updateCoverage();
-        if (chartsReady && dailyChart) {
-          dailyChart.destroy();
-          dailyChart = renderTrafficChart('chart-daily', days.labels, days.entries, true);
+        if (chartsReady) {
+          if (dailyChart) { dailyChart.destroy(); dailyChart = null; }
+          var hasData = days.entries.some(Boolean);
+          document.getElementById('chart-daily').style.display = hasData ? '' : 'none';
+          document.getElementById('traffic-empty').hidden = hasData;
+          if (hasData) dailyChart = renderTrafficChart('chart-daily', days.labels, days.entries, true);
         }
       });
       trafficPanel.addEventListener('toggle', showTrafficCharts);
