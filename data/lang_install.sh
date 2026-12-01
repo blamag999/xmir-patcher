@@ -14,7 +14,7 @@ MIRROR2_DIR=/tmp/_usr_lib_lua_luci
 SYNCOBJECT2=$MIRROR2_DIR.sync
 
 
-if [ `find /tmp -maxdepth 1 -name 'base.*.lmo' | wc -l` -eq 0 ]; then
+if [ ! -f /tmp/base.en.lmo ]; then
 	return 1
 fi
 
@@ -63,7 +63,7 @@ if [ -f $DIR_BACKUP/skip_base_en ]; then
 	# INT firmware may contain a file "base.en.lmo"
 	rm -f /tmp/base.en.lmo
 fi
-mv -f /tmp/base.*.lmo $DIR_PATCH/
+[ ! -f /tmp/base.en.lmo ] || mv -f /tmp/base.en.lmo "$DIR_PATCH/"
 mv -f /tmp/lang_patch.sh $DIR_PATCH/
 chmod +x $DIR_PATCH/lang_patch.sh
 

@@ -16,7 +16,7 @@ MIRROR2_DIR=/tmp/_usr_lib_lua_luci
 SYNCOBJECT2=$MIRROR2_DIR.sync
 
 
-if [ `find $DIR_PATCH -maxdepth 1 -name 'base.*.lmo' | wc -l` -eq 0 ]; then
+if [ ! -f "$DIR_PATCH/base.en.lmo" ] && [ ! -f "$TARGET2_DIR/i18n/base.en.lmo" ]; then
 	return 0
 fi
 
@@ -62,7 +62,7 @@ if [ ! -f $MIRROR2_DIR/i18n.lua ]; then
 	return 1  # error
 fi
 
-cp -f $DIR_PATCH/base.*.lmo /usr/lib/lua/luci/i18n/
+[ ! -f "$DIR_PATCH/base.en.lmo" ] || cp -f "$DIR_PATCH/base.en.lmo" /usr/lib/lua/luci/i18n/
 
 # unlock WEB lang menu
 sed -i 's/ and features\["system"\]\["i18n"\] == "1" //' /usr/lib/lua/luci/view/web/inc/sysinfo.htm
@@ -180,8 +180,12 @@ if [ -d "$DIR_PATCH/custom_ui" ]; then
 		chmod 0644 /usr/lib/lua/luci/view/web/custom.htm
 	fi
 	HEADER_HTM="/usr/lib/lua/luci/view/web/inc/header.htm"
+	# Update an already installed tab's label without changing its route or installer.
+	if [ -f "$HEADER_HTM" ]; then
+		sed -i 's|>Custom Panel</a>|>CR8806 Control Center</a>|g' "$HEADER_HTM"
+	fi
 	if [ -f "$HEADER_HTM" ] && ! grep -q 'web", "custom"' "$HEADER_HTM"; then
-		sed -i 's|<li <%if string\.find(REQUEST_URI, "/prosetting") then%>class="active"<%end%>><a href="<%=luci\.dispatcher\.build_url("web","prosetting","qos")%>"><%:高级设置%></a></li>|& <li <%if string.find(REQUEST_URI, "/custom") then%>class="active"<%end%>><a href="<%=luci.dispatcher.build_url("web", "custom")%>">Custom Panel</a></li>|' "$HEADER_HTM"
+		sed -i 's|<li <%if string\.find(REQUEST_URI, "/prosetting") then%>class="active"<%end%>><a href="<%=luci\.dispatcher\.build_url("web","prosetting","qos")%>"><%:高级设置%></a></li>|& <li <%if string.find(REQUEST_URI, "/custom") then%>class="active"<%end%>><a href="<%=luci.dispatcher.build_url("web", "custom")%>">CR8806 Control Center</a></li>|' "$HEADER_HTM"
 	fi
 fi
 
@@ -192,7 +196,8 @@ echo "lang patched" > $INST_FLAG_FN
 
 MAIN_LANG=$( uci -q get luci.main.lang )
 [ "$MAIN_LANG" == "" ] && uci set luci.main.lang=en
-uci set luci.languages.ru=Русский
+# English-only added locale; do not remove stock ROM language dictionaries.
+# Existing Russian locale settings, if installed previously, remain intact.
 uci set luci.languages.en=English
 uci commit luci
 

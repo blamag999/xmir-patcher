@@ -170,7 +170,10 @@ if action == 'install':
 
 if action == 'install':
   import po2lmo
-  for filename in [fn for fn in os.listdir(fn_dir) if fn.split(".")[-1] in ['po']]:
+  # English-only additional package. Keep original ROM locales untouched for recovery.
+  for filename in ['base.en.po']:
+    if not os.path.isfile(fn_dir + filename):
+      die("Missing required English translation: " + fn_dir + filename)
     fname = fn_dir + filename
     print('Convert file "{}" to LMO ...'.format(fname))
     lmo = po2lmo.Lmo()
