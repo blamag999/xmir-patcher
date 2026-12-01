@@ -160,6 +160,7 @@ body.cp-layout { margin: 0; }
 .cp-compact .cp-column{display:flex;flex-direction:column;gap:10px;min-width:0;max-height:none;overflow:visible}
 .cp-compact .cp-panel{padding:10px 12px;border:1px solid var(--cp-muted-border);border-radius:10px;min-width:0}
 .cp-compact .cp-panel h2{font-size:15px;margin:0 0 7px}
+.cp-visually-hidden{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
 .cp-kpi-grid{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:7px}
 .cp-kpi-grid .cp-stat{padding:8px;min-width:0}
 .cp-kpi-grid .cp-stat-label{font-size:11px}
@@ -198,8 +199,7 @@ body.cp-layout { margin: 0; }
 
 <div class="cp-compact">
   <section class="cp-panel" id="cp-view-health" aria-labelledby="cp-title-health">
-                    
-                    
+                    <h2 class="cp-visually-hidden" id="cp-title-health">Sức khỏe Router</h2>
                     <div class="cp-kpi-grid">
                         <div class="cp-stat">
                             <div class="cp-stat-label">CPU</div>
@@ -221,8 +221,8 @@ body.cp-layout { margin: 0; }
                             <div class="cp-stat-label">Uptime</div>
                             <div class="cp-stat-val" id="sys-uptime" style="font-size:18px;padding-top:4px;">--</div>
                         </div>
-                    </div>
-<div class="cp-stat"><div class="cp-stat-label">Download · tháng <span id="tr-month-name"></span></div><div class="cp-stat-val" id="tr-month-rx">—</div></div><div class="cp-stat"><div class="cp-stat-label">Upload · tháng</div><div class="cp-stat-val" id="tr-month-tx">—</div></div></section>
+<div class="cp-stat"><div class="cp-stat-label">Download · tháng <span id="tr-month-name"></span></div><div class="cp-stat-val" id="tr-month-rx">—</div></div><div class="cp-stat"><div class="cp-stat-label">Upload · tháng</div><div class="cp-stat-val" id="tr-month-tx">—</div></div>
+                    </div></section>
   <div class="cp-compact-columns">
     <div class="cp-column cp-col-left">
       <section class="cp-panel cp-services-card"><h2>Dịch vụ Router</h2>
@@ -246,7 +246,7 @@ body.cp-layout { margin: 0; }
                                 <table class="cp-table">
                                     <thead><tr><th scope="col">Dịch vụ</th><th scope="col">Trạng thái</th><th scope="col">Thiết lập</th></tr></thead>
                                     <tbody id="svc-group-a"></tbody>
-                                    <tbody id="svc-group-b"></tbody>
+                                    
                                 </table>
                             </div>
                         </div>
@@ -330,6 +330,12 @@ body.cp-layout { margin: 0; }
   <details class="cp-disclosure cp-advanced" id="cp-advanced">
     <summary>Advanced · Công cụ và cấu hình nâng cao</summary>
     <div class="cp-advanced-body">
+      <section class="cp-panel"><h2>Dịch vụ nâng cao</h2>
+        <details class="cp-disclosure" id="cp-extra-services"><summary>Mở danh sách dịch vụ bổ sung</summary>
+          <div class="cp-table-wrap"><table class="cp-table">
+          <thead><tr><th>Dịch vụ</th><th>Trạng thái</th><th>Thiết lập</th></tr></thead>
+          <tbody id="svc-group-b"></tbody></table></div>
+        </details></section>
       <section class="cp-panel"><h2>System</h2><details class="cp-disclosure" id="router-health-box">
                         <summary>Bộ nhớ, tiến trình và lịch thu thập</summary>
                                 <div class="cp-detail-body">
@@ -472,23 +478,26 @@ body.cp-layout { margin: 0; }
     var statusFailed = false;
 
     var GROUP_A = [
-        { key: 'telemetry', title: 'Báo cáo sử dụng Xiaomi', desc: 'Tắt để chặn bốn tên miền gửi báo cáo qua DNS của router.' },
-        { key: 'isp_bloat', title: 'Dịch vụ nhà mạng Trung Quốc', desc: 'Tắt có thể ảnh hưởng công cụ cấp cấu hình và hỗ trợ của nhà mạng.' },
-        { key: 'ota', title: 'Cập nhật firmware tự động', desc: 'Khi tắt, cần tự kiểm tra bản cập nhật bảo mật.' },
-        { key: 'plugincenter', title: 'Trung tâm tiện ích', desc: 'Tiện ích đã cài có thể ngừng hoạt động khi tắt.' },
-        { key: 'mobile_accel', title: 'Tăng tốc trò chơi', desc: 'Trò chơi được hỗ trợ sẽ mất tăng tốc khi tắt.' }
+        { key: 'telemetry', title: 'Telemetry', desc: 'Báo cáo sử dụng Xiaomi.' },
+        { key: 'isp_bloat', title: 'ISP Services', desc: 'Dịch vụ hỗ trợ nhà mạng.' },
+        { key: 'ota', title: 'OTA', desc: 'Cập nhật firmware tự động.' },
+        { key: 'upnp', title: 'UPnP', desc: 'Tự động mở cổng LAN.' }
+    ];
+    var RECOMMENDED_SERVICES = [
+        { key: 'telemetry', title: 'Telemetry' },
+        { key: 'isp_bloat', title: 'ISP Services' },
+        { key: 'ota', title: 'OTA' },
+        { key: 'plugincenter', title: 'Plugin Center' },
+        { key: 'mobile_accel', title: 'Mobile Acceleration' }
     ];
 
     var GROUP_B = [
-        { key: 'telnet', title: 'Telnet', desc: 'Truy cập dòng lệnh không mã hóa.' },
-        { key: 'pppoe_server', title: 'Chuyển tiếp PPPoE', desc: 'Tắt có thể ngắt thiết bị đang quay PPPoE qua router. Kết nối WAN PPPoE là mục riêng.' },
+         { key: 'pppoe_server', title: 'Chuyển tiếp PPPoE', desc: 'Tắt có thể ngắt thiết bị đang quay PPPoE qua router. Kết nối WAN PPPoE là mục riêng.' },
         { key: 'smartcontroller', title: 'Tự động hóa Xiaomi', desc: 'Tắt có thể dừng tự động hóa theo lịch.' },
         { key: 'miot_wifi', title: 'Wi-Fi MIoT', desc: 'Tắt có thể ngắt thiết bị đang dùng mạng ẩn này hoặc ảnh hưởng ghép nối.' },
-        { key: 'upnp', title: 'UPnP', desc: 'Cho phép ứng dụng trong LAN tự mở cổng. Tắt có thể ảnh hưởng một số trò chơi.' },
-        { key: 'igmpproxy', title: 'IGMP Proxy', desc: 'Tắt có thể gián đoạn IPTV multicast.' },
+         { key: 'igmpproxy', title: 'IGMP Proxy', desc: 'Tắt có thể gián đoạn IPTV multicast.' },
         { key: 'front_led', title: 'Đèn trạng thái', desc: 'Đèn báo hoạt động và lỗi của router.' },
-        { key: 'ssh', title: 'SSH', desc: 'Tắt sẽ mất truy cập dòng lệnh và đường khôi phục qua SSH.' }
-    ];
+     ];
 
     function toast(msg, isErr) {
         var el = document.getElementById('cp-toast');
@@ -717,7 +726,7 @@ body.cp-layout { margin: 0; }
                 '<td><span class="cp-badge ' + badge + '">' + state[1] + '</span>' + note +
                 (state[2] ? '<span class="cp-service-detail cp-service-status">' + escHtml(state[2]) + '</span>' : '') + '</td>' +
                 '<td><label class="cp-switch"><input type="checkbox" aria-label="' + escHtml(it.title) + '" class="chk-svc" data-svc="' + it.key + '"' +
-                (on ? ' checked' : '') + '><span class="cp-slider"></span></label></td>' +
+                (on ? ' checked' : '') + (states[it.key] == null ? ' disabled' : '') + '><span class="cp-slider"></span></label></td>' +
                 '</tr>';
         }
         document.getElementById(tbodyId).innerHTML = html;
@@ -821,6 +830,11 @@ body.cp-layout { margin: 0; }
         var svcs = data.services || {};
         lastServiceStates = svcs;
         var svcDetails = data.service_details || {};
+        ['ssh', 'telnet'].forEach(function(name) {
+            var v = svcs[name];
+            $('#svc-' + name + '-readonly').text(v == 1 ? 'ON' : (v == 0 ? 'OFF' : 'UNKNOWN'))
+                .attr('class', 'cp-badge ' + (v == 1 ? 'cp-badge-ok' : (v == 0 ? 'cp-badge-off' : 'cp-badge-warn')));
+        });
         $('#svc-mihome-badge').text(svcs.mihome ? 'Đang hoạt động' : 'Đã dừng').attr('class', 'cp-badge ' + (svcs.mihome ? 'cp-badge-ok' : 'cp-badge-warn'));
         if ($('#cp-services').prop('open')) {
             renderServiceRows('svc-group-a', GROUP_A, svcs, svcDetails);
@@ -852,8 +866,9 @@ body.cp-layout { margin: 0; }
         $('#gs-queue').text((gs.queue || 0) + ' mẫu trong hàng đợi');
         $('#gs-log').text(gs.log || '');
 
+        selectedWifiCountry = /^(CN|US|AU)$/.test(tools.wifi_country || '') ? tools.wifi_country : null;
         $('#wifi-cc-buttons button').removeClass('active');
-        $('#wifi-cc-buttons button[data-cc="' + (tools.wifi_country || 'CN') + '"]').addClass('active');
+        if (selectedWifiCountry) $('#wifi-cc-buttons button[data-cc="' + selectedWifiCountry + '"]').addClass('active');
 
         var feats = data.features || {};
         $('.chk-feat').each(function() {
@@ -865,16 +880,9 @@ body.cp-layout { margin: 0; }
     // Event bindings
     $('#btn-refresh').on('click', function() { refreshView(true); });
 
-    $('#btn-drop-cache').on('click', function() {
-        apiCall({ action: 'drop_cache' }, function(err, res) {
-            toast((!err && res && res.ok) ? 'Đã giải phóng RAM cache' : 'Không giải phóng được RAM cache', !!(err || !res || !res.ok));
-            refreshStatus(true);
-        });
-    });
-
     function renderServicePreview() {
         var list = $('#cp-recommended-list').empty();
-        GROUP_A.forEach(function(service) {
+        RECOMMENDED_SERVICES.forEach(function(service) {
             var state = lastServiceStates[service.key];
             var plan = state == 1 ? 'Sẽ tắt' : (state == 0 ? 'Đã tắt' : 'Trạng thái chưa xác định');
             list.append($('<li>').text(service.title + ' · ' + plan));
@@ -927,8 +935,13 @@ body.cp-layout { margin: 0; }
     $(document).on('change', '.chk-svc', function() {
         var key = $(this).data('svc');
         var mode = this.checked ? 'on' : 'off';
-        if (key === 'ssh' && mode === 'off' && !confirm('Tắt SSH? Hãy chắc chắn bạn vẫn vào được trang quản trị qua mạng nội bộ.')) {
-            this.checked = true;
+        if (key === 'ssh' || key === 'telnet') {
+            this.checked = !this.checked;
+            toast('SSH và Telnet chỉ cho phép xem trạng thái', true);
+            return;
+        }
+        if (key === 'ota' && !confirm('Thay đổi OTA có thể ảnh hưởng cập nhật bảo mật. Tiếp tục?')) {
+            this.checked = !this.checked;
             return;
         }
         changeService({ action: 'toggle_service', name: key, mode: mode }, 'Đã lưu thiết lập dịch vụ', 'Không đổi được thiết lập dịch vụ');
@@ -941,7 +954,7 @@ body.cp-layout { margin: 0; }
                 var msg = 'Đã lưu DNS ' + preset.toUpperCase();
                 if (res.dns_check === 'unverified') msg += ' · Chưa xác minh được phân giải';
                 toast(msg);
-                if ($('#cp-dns-options').prop('open')) loadNetworkSettings(true);
+                if ($('#cp-network-details').prop('open')) loadNetworkSettings(true);
                 refreshOverview(false);
             } else {
                 toast((res && res.err) || 'Không đổi được DNS', true);
@@ -1128,17 +1141,50 @@ body.cp-layout { margin: 0; }
         });
     });
 
+    var selectedWifiCountry = null;
+    var wifiCountryBusy = false;
     $('#wifi-cc-buttons').on('click', 'button', function() {
-        var cc = $(this).data('cc');
-        if (!confirm('Switch Wi-Fi country code to ' + cc + '? Wi-Fi will briefly reconnect.')) return;
+        var cc = String($(this).data('cc') || '');
+        if (wifiCountryBusy || !selectedWifiCountry) {
+            toast('Chưa xác định vùng Wi-Fi hiện tại; không thay đổi', true);
+            return;
+        }
+        if (cc === selectedWifiCountry) return;
+        if (!confirm('Đổi vùng Wi-Fi từ ' + selectedWifiCountry + ' sang ' + cc +
+            '?\nWi-Fi có thể ngắt kết nối; kênh, công suất và quy định sử dụng có thể khác. Bạn xác nhận?')) return;
+        wifiCountryBusy = true;
+        $('#wifi-cc-buttons button').prop('disabled', true);
         apiCall({ action: 'set_wifi_country', country: cc }, function(err, res) {
-            toast((!err && res && res.ok) ? ('Wi-Fi region set to ' + cc) : 'Failed to change region', !!(err || !res || !res.ok));
-            refreshStatus(true);
+            if (err || !res || !res.ok) {
+                wifiCountryBusy = false;
+                $('#wifi-cc-buttons button').prop('disabled', false);
+                toast((res && res.err) || 'Không thay đổi được vùng Wi-Fi', true);
+                refreshStatus(true);
+                return;
+            }
+            apiCall({ action: 'status' }, function(checkErr, state) {
+                wifiCountryBusy = false;
+                $('#wifi-cc-buttons button').prop('disabled', false);
+                var applied = !checkErr && state && state.ok &&
+                    state.tools && state.tools.wifi_country === cc;
+                toast(applied ? ('Đã xác nhận vùng Wi-Fi: ' + cc) :
+                    'Đã gửi yêu cầu nhưng chưa xác minh được vùng Wi-Fi mới', !applied);
+                refreshStatus(true);
+            });
         });
     });
 
+    $('.chk-feat[data-key="https"]').prop('disabled', true);
     $('.chk-feat').on('change', function() {
         var key = $(this).data('key');
+        if (key === 'https') {
+            toast('HTTPS quản trị chỉ được xem trạng thái', true);
+            return;
+        }
+        if (!confirm('Thay đổi tính năng ' + key + '? Có thể ảnh hưởng kết nối hoặc khả năng tương thích.')) {
+            this.checked = !this.checked;
+            return;
+        }
         var val = this.checked ? '1' : '0';
         apiCall({ action: 'toggle_feature', key: key, val: val }, function(err, res) {
             toast((!err && res && res.ok) ? ('Feature ' + key + ' updated (reload page to see menu changes)') : 'Update failed', !!(err || !res || !res.ok));
@@ -1311,10 +1357,19 @@ body.cp-layout { margin: 0; }
         refreshOverview(!!manual);
         refreshStatus(!manual);
         if ($('#router-health-box').prop('open')) loadRouterHealth();
-        if ($('#cp-dns-options').prop('open')) loadNetworkSettings();
+        if ($('#cp-network-details').prop('open')) loadNetworkSettings();
         // Never fetch the duplicated device inventory on initial load / Refresh.
     }
 
+    $('#btn-quick-ip').on('click', function() {
+        $('#cp-advanced').prop('open', true);
+        $('#cp-diagnostics').prop('open', true);
+        $('#btn-diag-ip').trigger('click');
+        document.getElementById('cp-diagnostics').scrollIntoView({ block: 'nearest' });
+    });
+    $('#btn-quick-backup').on('click', function() {
+        $('#cp-backup a').get(0).click();
+    });
     $('#cp-device-manager').on('toggle', function() {
         if (this.open) refreshDevices();
         else {
@@ -1326,7 +1381,7 @@ body.cp-layout { margin: 0; }
             $('#device-list-body').empty();
         }
     });
-    $('#cp-dns-options').on('toggle', function() {
+    $('#cp-network-details').on('toggle', function() {
         if (this.open) loadNetworkSettings();
     });
     $('#cp-wireless').on('toggle', function() {
