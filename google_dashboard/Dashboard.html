@@ -247,15 +247,41 @@
         },
         options: {
           responsive: true,
-          interaction: { mode: 'index', intersect: false },
+          interaction: { mode: 'index', intersect: daily ? true : false },
           scales: {
-            x: { stacked: true, ticks: { color: '#cbd5e1', autoSkip: true, maxTicksLimit: daily ? 7 : 7, maxRotation: 0, minRotation: 0 }, grid: { display: false } },
+            x: {
+              stacked: true,
+              ticks: {
+                color: '#cbd5e1',
+                autoSkip: !daily,
+                maxTicksLimit: 7,
+                maxRotation: 0,
+                minRotation: 0,
+                font: { size: daily ? 11 : 12 },
+                callback: function(value, index) {
+                  if (!daily) return this.getLabelForValue(value);
+                  var entry = entries[index];
+                  if (entry) return labels[index];
+                  var day = index + 1;
+                  return [1, 7, 14, 21, 28].indexOf(day) >= 0 ? String(day) : '';
+                }
+              },
+              grid: { display: false }
+            },
             y: { stacked: true, beginAtZero: true, ticks: { color: '#cbd5e1' }, grid: { color: 'rgba(148, 163, 184, 0.16)' } }
           },
           plugins: {
             legend: { labels: { color: '#cbd5e1' } },
             tooltip: {
+              filter: function(item) {
+                return !daily || !!entries[item.dataIndex];
+              },
               callbacks: {
+                title: function(items) {
+                  if (!daily || !items.length) return items.length ? items[0].label : '';
+                  var entry = entries[items[0].dataIndex];
+                  return entry ? entry.date + (entry.approximate || entry.needs_review ? ' *' : '') : '';
+                },
                 footer: function(items) {
                   var entry = items.length && entries[items[0].dataIndex];
                   return entry ? 'Total: ' + entry.total_gb.toFixed(2) + ' GB' : '';
