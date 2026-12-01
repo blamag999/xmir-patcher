@@ -19,8 +19,12 @@ This document supersedes the BENTO-01 layout, feature placement and Cloud Sync i
 7. **Wi-Fi Country**: may change CN / US / AU **only inside Advanced** after explicit confirmation with current -> target values and warnings about temporary disconnection, channel/power/regulatory effects. Cancel performs **zero mutation**; failed change reports error without claiming success; verify applied region after change. Do not change region on page load. Local regulatory compliance remains user responsibility; do not claim every listed region is legally permissible.
 8. High-impact actions: firmware/bootloader/mount edits are excluded. HTTPS management and other access-affecting controls are read-only unless separately reviewed. OTA switch, service restore, Watchdog Auto, Wi-Fi scan, destructive queue clear and similar actions require scoped confirmation; prevent unsafe toggles during uncertain state. Drop RAM cache button removed.
 9. Data lifecycle: **Load Once + Manual Refresh**; no browser polling of CPU/RAM/temp/uptime/status/devices/network. Re-fetch only affected domain after mutation. Never call device inventory on initial page load/general Refresh.
-10. Google traffic: **collect every 5 minutes**, **push every 15 minutes (3 successful collection ticks)**, normally 3 samples/push and 96 pushes/day when healthy. Keep queue and in-flight in RAM; preserve sample IDs, ACK-only deletion and existing retries; never clear unacknowledged data as routine compaction. Do not create periodic NAND writes. Observe that RAM queue is lost on reboot/power failure, so up to roughly 15 min of not-yet-ACKed data may be lost in a healthy connection, and more during outage; never claim zero loss. Trigger interval is contingent on the actual five-minute scheduler; validate cron in router.
-11. Keep `/data/xmir_custom` persisted configurations, Google Sheets cron collector, view link, service backups, device state and security protections. Changing the Google Sheets push timer must not disable or reset the collector. Cap queue memory in a separately tested, loss-aware way; preserve/flag in-flight batches. No changes to server schema without necessity.
+10. Google traffic — **EXPLICIT FREEZE**: preserve the existing **5-minute collection** and **30-minute push (6 ticks)** exactly as implemented. Do not change the collector, push scheduler, samples per batch, retry/ACK/idempotency/compaction/queue and in-flight behavior, NAND-write policy, cron, Google Apps Script, or server/dashboard data pipeline. Queue is currently RAM-backed, so unsent data may be lost on reboot/power failure; this acknowledged limitation does not authorize redesign in Compact v2.
+11. Preserve `/data/xmir_custom` persisted configurations, Google Sheets cron collector, view link, service backups, device state and security protections. **Do not change the Google Sheets push timer or queue memory-management/retention logic.** Changes to the Dashboard may only affect presentation and on-demand read-only status; existing explicitly requested manual Push Now behavior remains available without modifying its implementation.
+
+### Owner amendment — background-data freeze (2026-12-01)
+
+The owner reversed the previous 15-minute proposal. **The source-of-truth requirement is 5-minute collection / 30-minute Google Sheets push, with zero changes to the current background implementation.** This amendment overrides all prior 15-minute references in conversations and draft plans. Performance work shall target static UI resources, browser request behavior and optional/Lazy Advanced sections; Hybrid migration may change packaging/mounting of *static assets only*, and must not alter collector execution, Google Sheets sync, queue durability, cron or operational settings. Any independent background pipeline proposal requires a new task and explicit approval.
 
 ## 2. Layout reference (schematic, no real values)
 
@@ -49,7 +53,7 @@ This document supersedes the BENTO-01 layout, feature placement and Cloud Sync i
 - `data/custom_ui/custom.htm`: current BENTO-01 3-column UI and JS actions.
 - `data/custom_ui/custom.lua`: LuCI controller for `/web/custom`, `/web/custom/api`, `/web/custom/backup`; inspect the full dispatcher before modifying permissions and action allowlists.
 - `data/custom_ui/custom_ctl.sh`: `toggle_service` and restore/apply code; verify SSH/Telnet mutation paths and service status separately.
-- `data/custom_ui/traffic_stat.sh`: currently samples 5 min, pushes after **6 ticks = 30 min** in Cloud mode, 48 rows max batch, queue/in-flight in `/tmp`, compaction begins above 576 queue rows. Change threshold to **3 ticks**, targeted regression required.
+- `data/custom_ui/traffic_stat.sh`: currently samples 5 min, pushes after **6 ticks = 30 min** in Cloud mode, 48 rows max batch, queue/in-flight in `/tmp`, compaction begins above 576 queue rows. **Do not change** this threshold or any part of the collector/push code.
 - `google_dashboard/Code.gs`: ingest and ACK semantics; preserve API contract.
 - `CR8806_CUSTOM_PANEL.md` and `docs/CR8806_HYBRID_FLASH_RAM_HANDOFF.md`: recovery and mount constraints.
 
@@ -58,7 +62,7 @@ This document supersedes the BENTO-01 layout, feature placement and Cloud Sync i
 1. Snapshot branch SHA, existing config and runtime behavior; implement compact layout and no polling. Preserve single active element ID and accessibility/focus.
 2. Inventory all SSH/Telnet mutation entry points. Enforce backend fail-closed for the Custom Panel **without** touching system ssh/telnet or preventing read-status. Regression: crafted POST `toggle_service name=ssh/telnet` and indirect mutation paths cannot change state.
 3. Add Wi-Fi Country confirmation, false/cancel/no-response safety, and post-write verification. Preserve feature availability in Advanced.
-4. Change Google Sync to 15 min (3 ticks), test no duplicate push, ACK/retry preservation, multiple reboots, WAN outage/queue bounds and no NAND traffic writes. Report true limitations.
+4. **No changes to Google Sheets background data pipeline**. Verify repository diff does not touch `traffic_stat.sh`, `google_dashboard/Code.gs`, Apps Script data/dashboard processing, installer cron schedule, queue/in-flight or ACK/retry code. Preserve read-only sync status and existing manual Push Now UI.
 5. Chrome desktop/mobile + router read-only resource baseline; test all permitted controls including services, DNS, Google Sheets, WOL/Pause/Resume, backup and Watchdog.
 6. Independent reviewer verdict and hardware UAT before any merge/deploy. Avoid CI/GitHub Actions; run only affected local tests.
 
@@ -71,7 +75,7 @@ This document supersedes the BENTO-01 layout, feature placement and Cloud Sync i
 - **English product/UI name: `CR8806 Control Center` (CCC).**
 - **Vietnamese UI label: `Trung tâm điều khiển CR8806`.**
 - Keep the existing `/web/custom`, `/web/custom/api`, view/controller filenames, persisted paths, script paths and external bookmarks unchanged for backward compatibility. Rename only visible title/navigation and relevant documentation at first; any route migration requires a separately scoped compatibility plan.
-- The product uses a single compact two-column 1200px dashboard, six KPI cells, service controls on left, network/sync/tools right, read-only SSH/Telnet, confirmed Wi-Fi region change, Google sampling 5m / sending 15m; see Sections 1–4 above.
+- The product uses a single compact two-column 1200px dashboard, six KPI cells, service controls on left, network/sync/tools right, read-only SSH/Telnet, confirmed Wi-Fi region change, Google sampling 5m / sending 30m (unchanged); see Sections 1–4 above.
 
 ### 5.2 Correct interpretation: immutable ROM + sparse overrides
 
@@ -114,7 +118,7 @@ LuCI runtime
 
 ### 5.5 Phased delivery inside this task, with hard gates
 
-**Stream A — Compact v2 + product rename (lower risk):** deliver layout, authorization-safe controls, Wi-Fi Country confirmation, Google push 3 ticks, responsive UI and targeted tests. No Hybrid activation/mount edits.
+**Stream A — Compact v2 + product rename (lower risk):** deliver layout, authorization-safe controls, Wi-Fi Country confirmation, Google Sync status UI only (collector/push unchanged), responsive UI and targeted tests. No Hybrid activation/mount edits.
 
 **Stream B — Hybrid package design/fixture (higher risk):** reuse the approved audit/inventory on `task/CR8806-HYBRID-AUDIT-01`, independently validate exact ROM fixture, hashes, minimal targets, translations, memory/flash budget, rollback and uninstall. Implement only in isolated candidate/staging after design and owner approval; do not merge arbitrary in-progress Hybrid branch history into the UI task.
 
@@ -125,7 +129,7 @@ LuCI runtime
 - [ ] 1200px centered two-column desktop and full-width six KPI strip; monthly RX/TX clearly labeled.
 - [ ] No service mutation of SSH/Telnet via Custom Panel UI, direct API or indirect bulk paths; statuses remain accurate.
 - [ ] Country selector confirmation, cancel no-op, post-apply verification.
-- [ ] 5-minute sampling, 15-minute push; retry/ACK semantics preserved; outage/reboot limitations documented.
+- [ ] Existing 5-minute sampling and 30-minute push unchanged; queue/in-flight, retry/ACK and cron preserved; outage/reboot limitations documented.
 - [ ] No background browser polling, no initial device inventory fetch; Advanced lazy.
 - [ ] No unintended mutation to router configs, `/data/xmir_custom`, ROM, firmware, mounts or Google Sheets history.
 - [ ] Targeted local tests + Chrome device UAT + independent approval; HOLD MERGE / NO DEPLOY.
