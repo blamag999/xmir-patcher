@@ -180,6 +180,10 @@ if [ -d "$DIR_PATCH/custom_ui" ]; then
 		chmod 0644 /usr/lib/lua/luci/view/web/custom.htm
 	fi
 	HEADER_HTM="/usr/lib/lua/luci/view/web/inc/header.htm"
+	# Update an already installed tab's label without changing its route or installer.
+	if [ -f "$HEADER_HTM" ]; then
+		sed -i 's|>Custom Panel</a>|>CR8806 Control Center</a>|g' "$HEADER_HTM"
+	fi
 	if [ -f "$HEADER_HTM" ] && ! grep -q 'web", "custom"' "$HEADER_HTM"; then
 		sed -i 's|<li <%if string\.find(REQUEST_URI, "/prosetting") then%>class="active"<%end%>><a href="<%=luci\.dispatcher\.build_url("web","prosetting","qos")%>"><%:高级设置%></a></li>|& <li <%if string.find(REQUEST_URI, "/custom") then%>class="active"<%end%>><a href="<%=luci.dispatcher.build_url("web", "custom")%>">CR8806 Control Center</a></li>|' "$HEADER_HTM"
 	fi
