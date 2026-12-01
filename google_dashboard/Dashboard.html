@@ -128,6 +128,9 @@
     .traffic-detail-content{border-top:1px solid var(--border);padding:12px 0 16px}
     .traffic-detail-content .grid-2{margin-bottom:12px}
     .traffic-detail-content .chart-box{height:240px;min-height:180px}
+    #traffic-month{color:inherit;background:#142338;border:1px solid var(--border);border-radius:6px;padding:4px 8px}
+    .year-total td{font-weight:bold;border-top:2px solid var(--border);background:rgba(148,163,184,.08)}
+    .chart-panel .card-hd{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
     .traffic-detail-content .table-region{max-height:270px}
     .footnote{margin:0}
     @media(max-width:1050px){.grid-5{grid-template-columns:repeat(3,minmax(0,1fr))}}
@@ -196,7 +199,7 @@
         <div class="traffic-detail-content">
           <section class="grid-2" aria-label="Traffic charts">
             <article class="card chart-panel">
-              <div class="card-hd"><h3>Daily traffic · 30 days</h3></div>
+              <div class="card-hd"><h3 id="daily-chart-title">Daily traffic</h3><label for="traffic-month">Month <select id="traffic-month" aria-label="Select traffic month"></select></label></div>
               <div class="kpi-sub" id="traffic-coverage"></div>
               <div class="chart-box"><canvas id="chart-daily" role="img" aria-label="Daily download and upload in GB, with missing dates shown as gaps."></canvas></div>
             </article>
@@ -224,7 +227,7 @@
       return (d > 0 ? d + 'd ' : '') + h + 'h ' + m + 'm';
     }
 
-    function renderTrafficChart(id, labels, entries) {
+    function renderTrafficChart(id, labels, entries, daily) {
       function dataset(label, key, color) {
         return {
           label: label,
@@ -233,7 +236,7 @@
           maxBarThickness: 44
         };
       }
-      new Chart(document.getElementById(id), {
+      return new Chart(document.getElementById(id), {
         type: 'bar',
         data: {
           labels: labels,
@@ -246,7 +249,7 @@
           responsive: true,
           interaction: { mode: 'index', intersect: false },
           scales: {
-            x: { stacked: true, ticks: { color: '#cbd5e1' }, grid: { display: false } },
+            x: { stacked: true, ticks: { color: '#cbd5e1', autoSkip: true, maxTicksLimit: daily ? 7 : 7, maxRotation: 0, minRotation: 0 }, grid: { display: false } },
             y: { stacked: true, beginAtZero: true, ticks: { color: '#cbd5e1' }, grid: { color: 'rgba(148, 163, 184, 0.16)' } }
           },
           plugins: {
@@ -264,19 +267,22 @@
       });
     }
 
-    function trafficDays(today, daily) {
+    function trafficDaysByMonth(today, daily, selectedMonth) {
       var byDate = Object.create(null);
       daily.forEach(function(entry) { byDate[entry.date] = entry; });
-      var labels = [], entries = [];
-      var end = Date.parse(today + 'T00:00:00Z');
-      for (var offset = 29; offset >= 0; offset--) {
-        var date = new Date(end - offset * 86400000).toISOString().slice(0, 10);
+      var year = Number(selectedMonth.slice(0, 4)), month = Number(selectedMonth.slice(5, 7));
+      var count = new Date(Date.UTC(year, month, 0)).getUTCDate();
+      var labels = [], entries = [], missing = 0;
+      for (var day = 1; day <= count; day++) {
+        var date = selectedMonth + '-' + String(day).padStart(2, '0');
+        if (date > today) break;
         var entry = byDate[date] || null;
-        labels.push(date.slice(5) + (entry && (entry.approximate || entry.needs_review) ? '*' : '') +
-          (date === today ? ' (today)' : ''));
+        labels.push(String(day).padStart(2, '0') + '/' + selectedMonth.slice(5, 7) +
+          (entry && (entry.approximate || entry.needs_review) ? '*' : ''));
         entries.push(entry);
+        if (!entry) missing++;
       }
-      return { labels: labels, entries: entries };
+      return { labels: labels, entries: entries, missing: missing };
     }
 
     function trafficForecast(today, daily) {
@@ -425,15 +431,30 @@
         }
         var tbody = document.getElementById('tbl-monthly');
         tbody.textContent = '';
+        var totals = Object.create(null);
+        mList.forEach(function(m) {
+          var y = m.month.slice(0, 4);
+          if (!totals[y]) totals[y] = { rx: 0, tx: 0, total: 0, count: 0 };
+          totals[y].rx += m.rx_gb;
+          totals[y].tx += m.tx_gb;
+          totals[y].total += m.total_gb;
+          totals[y].count++;
+        });
         for (var i = mList.length - 1; i >= 0; i--) {
-          var m = mList[i];
+          var m = mList[i], yr = m.month.slice(0, 4);
           var row = tbody.insertRow();
           row.insertCell().textContent = m.month + (m.month === month ? ' *' : '');
           row.insertCell().textContent = m.rx_gb.toFixed(2) + ' GB';
           row.insertCell().textContent = m.tx_gb.toFixed(2) + ' GB';
-          var total = document.createElement('strong');
-          total.textContent = m.total_gb.toFixed(2) + ' GB';
-          row.insertCell().appendChild(total);
+          row.insertCell().textContent = m.total_gb.toFixed(2) + ' GB';
+          if (i === 0 || mList[i - 1].month.slice(0, 4) !== yr) {
+            var t = totals[yr], sumRow = tbody.insertRow();
+            sumRow.className = 'year-total';
+            sumRow.insertCell().textContent = 'Total ' + yr + ' (' + t.count + ' recorded months)';
+            sumRow.insertCell().textContent = t.rx.toFixed(2) + ' GB';
+            sumRow.insertCell().textContent = t.tx.toFixed(2) + ' GB';
+            sumRow.insertCell().textContent = t.total.toFixed(2) + ' GB';
+          }
         }
       }
 
@@ -453,13 +474,27 @@
         document.getElementById('kpi-month-forecast').textContent = forecast.average.toFixed(2) +
           ' GB/day · Projected: ' + forecast.projected.toFixed(2) + ' GB (' + forecast.count + ' past days)';
       }
-      var days = trafficDays(today, dList);
-      var missing = days.entries.filter(function(entry) { return !entry; }).length;
-      document.getElementById('traffic-coverage').textContent = missing +
-        ' days without data · * Estimated or needs review';
+      var monthPicker = document.getElementById('traffic-month');
+      var months = Object.create(null);
+      months[month] = true;
+      dList.forEach(function(entry) { if (entry.date) months[entry.date.slice(0, 7)] = true; });
+      Object.keys(months).sort().reverse().forEach(function(value) {
+        var opt = document.createElement('option');
+        opt.value = value;
+        opt.textContent = value;
+        monthPicker.appendChild(opt);
+      });
+      monthPicker.value = month;
+      var days = trafficDaysByMonth(today, dList, month);
+      function updateCoverage() {
+        document.getElementById('daily-chart-title').textContent = 'Daily traffic · ' + monthPicker.value;
+        document.getElementById('traffic-coverage').textContent = days.missing +
+          ' of ' + days.entries.length + ' elapsed days without data · * Estimated or needs review';
+      }
+      updateCoverage();
       showSystemWarnings(DATA);
       var trafficPanel = document.getElementById('traffic-details');
-      var chartsReady = false;
+      var chartsReady = false, dailyChart = null;
       function showTrafficCharts() {
         if (!trafficPanel.open || chartsReady) return;
         if (typeof Chart === 'undefined') {
@@ -473,13 +508,21 @@
         // Defer until the details element has become visible and acquired width.
         requestAnimationFrame(function() {
           if (!trafficPanel.open || chartsReady) return;
-          renderTrafficChart('chart-daily', days.labels, days.entries);
+          dailyChart = renderTrafficChart('chart-daily', days.labels, days.entries, true);
           renderTrafficChart('chart-monthly', mList.map(function(x) {
             return x.month + (x.month === month ? ' *' : '');
           }), mList);
           chartsReady = true;
         });
       }
+      monthPicker.addEventListener('change', function() {
+        days = trafficDaysByMonth(today, dList, monthPicker.value);
+        updateCoverage();
+        if (chartsReady && dailyChart) {
+          dailyChart.destroy();
+          dailyChart = renderTrafficChart('chart-daily', days.labels, days.entries, true);
+        }
+      });
       trafficPanel.addEventListener('toggle', showTrafficCharts);
       showTrafficCharts();
     })();
