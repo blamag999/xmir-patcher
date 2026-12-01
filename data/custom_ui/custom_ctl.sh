@@ -213,7 +213,7 @@ RULES
 			managed_service mobile_accel "$mode" &&
 			managed_cron 'mobile_accel\.sh' "$mode"
 			;;
-		telnet) managed_service telnet "$mode" telnetd ;;
+		telnet) return 1 ;; # Read-only in Control Center
 		pppoe_server) managed_service pppoe-server "$mode" pppoe-server ;;
 		smartcontroller)
 			managed_service smartcontroller "$mode" smartcontroller &&
@@ -234,7 +234,7 @@ RULES
 			xqled "$([ "$mode" = on ] && echo sys_ok || echo sys_off)" &&
 			conf_set svc_front_led "$mode"
 			;;
-		ssh) managed_service dropbear "$mode" dropbear ;;
+		ssh) return 1 ;; # Read-only in Control Center
 	esac
 }
 
@@ -306,7 +306,10 @@ do_service_action() {
 		toggle_service|restore_service)
 			name="$1"
 			mode="$2"
-			case "$name" in *[!a-z_]*|"") echo '{"ok":false,"err":"Unknown service"}'; return 1 ;; esac
+			case "$name" in
+				ssh|telnet) echo '{"ok":false,"err":"SSH and Telnet are read-only"}'; return 1 ;;
+				*[!a-z_]*|"") echo '{"ok":false,"err":"Unknown service"}'; return 1 ;;
+			esac
 			case " $SERVICES " in
 				*" $name "*) ;;
 				*) echo '{"ok":false,"err":"Unknown service"}'; return 1 ;;
@@ -325,6 +328,7 @@ do_service_action() {
 			;;
 		restore_services)
 			for name in $SERVICES; do
+				case "$name" in ssh|telnet) continue ;; esac
 				restore_service "$name" || failed="${failed:+$failed, }$name"
 			done
 			;;
