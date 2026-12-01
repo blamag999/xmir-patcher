@@ -787,6 +787,10 @@ function action_api()
 	if act == "toggle_service" then
 		local name = http.formvalue("name") or ""
 		local mode = http.formvalue("mode") or ""
+		if name == "ssh" or name == "telnet" then
+			write_raw_json('{"ok":false,"err":"SSH and Telnet are read-only"}')
+			return
+		end
 		if not name:match("^[a-z_]+$") or (mode ~= "on" and mode ~= "off") then
 			write_raw_json('{"ok":false,"err":"invalid parameters"}')
 			return
