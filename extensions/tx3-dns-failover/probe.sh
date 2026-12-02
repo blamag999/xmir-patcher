@@ -1,17 +1,16 @@
 #!/bin/sh
-# BusyBox nslookup output must be checked against the real firmware during UAT.
-# Fixed known domain is a service check; cached answer may mask upstream failure.
+# CR8806 BusyBox 1.25.1: actual TCP DNS query, not firmware nslookup.
+# Fixed example.com can be cached; does not guarantee uncached upstream health.
 set -eu
-[ "$#" = 1 ] || exit 2
-case "$1" in 192.168.31.11|94.140.14.14|94.140.15.15) ;; *) exit 2;; esac
-out=$(timeout 1 nslookup example.com "$1" 2>&1) || exit 1
-printf '%s\n' "$out" | awk '
-  /^(Name:|Non-authoritative answer:)/ {answer=1}
-  answer && /^Address([[:space:]][0-9]+)?:[[:space:]]/ {
-    for(i=2;i<=NF;i++){
-      n=split($i,a,"."); if(n!=4) continue;
-      ok=1; for(j=1;j<=4;j++) if(a[j]!~/^[0-9]+$/ || a[j]>255) ok=0;
-      if(ok && a[1]>0 && a[1]!=127 && a[1]<224 && $i!="192.168.31.11") found=1
-    }
-  }
-  END {exit !found}'
+[ "$#" -eq 0 ] || exit 2
+result=$(printf '\000\035\022\064\001\000\000\001\000\000\000\000\000\000\007example\003com\000\000\001\000\001' |
+    timeout -t 2 nc 192.168.31.11 53 2>/dev/null |
+    hexdump -v -e '1/1 "%u "')
+printf '%s\n' "$result" | awk '
+{for(i=1;i<=NF;i++) b[++n]=$i}
+END {
+ if(n<14 || b[1]*256+b[2]!=n-2) exit 1
+ if(b[3]!=18 || b[4]!=52 || b[5]<128 || b[6]%16!=0) exit 1
+ if(b[7]*256+b[8]!=1 || b[9]*256+b[10]<1) exit 1
+ exit 0
+}'
