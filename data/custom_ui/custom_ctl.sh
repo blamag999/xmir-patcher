@@ -30,12 +30,6 @@ feat_get() {
 	awk -F'=' -v k="$1" '$1 == k {print $2; exit}' "$FEAT_FILE" 2>/dev/null
 }
 
-feat_set() {
-	local k="$1" v="$2"
-	grep -v "^${k}=" "$FEAT_FILE" 2>/dev/null > "${FEAT_FILE}.tmp"
-	echo "${k}=${v}" >> "${FEAT_FILE}.tmp"
-	mv -f "${FEAT_FILE}.tmp" "$FEAT_FILE"
-}
 
 is_svc_enabled() {
 	ls /etc/rc.d/S*"$1" >/dev/null 2>&1 && echo 1 || echo 0
@@ -58,7 +52,6 @@ CRONTAB=/etc/crontabs/root
 WOLINK_HOOK=/etc/hotplug.d/iface/99-china_unicom_wolink_restart
 WOLINK_DISABLED=/etc/hotplug.d/iface/.xmir-wolink-disabled
 SERVICES="telemetry isp_bloat ota plugincenter mobile_accel telnet pppoe_server smartcontroller miot_wifi upnp igmpproxy front_led ssh"
-RECOMMENDED="telemetry isp_bloat ota plugincenter mobile_accel"
 
 # Serialize panel changes and keep the first snapshot until it is restored.
 lock_services() {
@@ -320,11 +313,6 @@ do_service_action() {
 				case "$mode" in on|off) ;; *) echo '{"ok":false,"err":"Invalid mode"}'; return 1 ;; esac
 				set_service "$name" "$mode" || failed="$name"
 			fi
-			;;
-		apply_recommended)
-			for name in $RECOMMENDED; do
-				set_service "$name" off || failed="${failed:+$failed, }$name"
-			done
 			;;
 		restore_services)
 			for name in $SERVICES; do
@@ -666,75 +654,6 @@ classify_wan_ip() {
 	}'
 }
 
-do_diag() {
-	local kind="$1" target="$2" out="" rc=0
-	case "$kind" in
-		ping)
-			[ -z "$target" ] && target="94.140.14.14"
-			case "$target" in *[!A-Za-z0-9.-]*|"") echo '{"ok":false,"status":"fail","err":"invalid host"}'; return 1 ;; esac
-			out=$(ping -c 3 -W 2 "$target" 2>&1)
-			rc=$?
-			out=$(printf '%s\n' "$out" | tail -n 6)
-			if [ "$rc" -eq 0 ]; then
-				printf '{"ok":true,"status":"ok","out":"%s"}\n' "$(json_escape "$out")"
-			else
-				printf '{"ok":false,"status":"fail","out":"%s","err":"Ping failed"}\n' "$(json_escape "$out")"
-			fi
-			;;
-		public_ip)
-			local wan_ip="" pub_ip="" nat_type="unknown"
-			if command -v ubus >/dev/null 2>&1; then
-				wan_ip=$(ubus call network.interface.wan status 2>/dev/null | awk -F'"' '/"address":/{print $4; exit}')
-			fi
-			pub_ip=$(curl -fsSL --connect-timeout 5 --max-time 8 https://api.ipify.org 2>/dev/null | tr -cd '0-9.')
-			nat_type=$(classify_wan_ip "$wan_ip" "$pub_ip")
-			if [ -n "$pub_ip" ]; then
-				printf '{"ok":true,"status":"ok","wan_ip":"%s","pub_ip":"%s","nat_type":"%s"}\n' "${wan_ip:-N/A}" "$pub_ip" "$nat_type"
-			else
-				printf '{"ok":false,"status":"fail","wan_ip":"%s","pub_ip":"Unavailable","nat_type":"%s","err":"Could not reach api.ipify.org"}\n' "${wan_ip:-N/A}" "$nat_type"
-			fi
-			;;
-		dns_test)
-			[ -z "$target" ] && target="doubleclick.net"
-			case "$target" in *[!A-Za-z0-9.-]*|"") echo '{"ok":false,"status":"error","err":"invalid domain"}'; return 1 ;; esac
-			if command -v nslookup >/dev/null 2>&1; then
-				out=$(nslookup "$target" 127.0.0.1 2>&1)
-				rc=$?
-				out=$(printf '%s\n' "$out" | head -n 14)
-				local dns_st=$(printf '%s\n' "$out" | awk -v rc="$rc" '
-				BEGIN { in_ans=0; zero=0; real=0; nxd=0; err=0 }
-				tolower($0) ~ /timed out|no servers could be reached|connection refused|servfail/ { err=1 }
-				tolower($0) ~ /nxdomain|non-existent domain/ { nxd=1 }
-				/^Name:[[:space:]]/ { in_ans=1; next }
-				in_ans && /^Address([[:space:]]+[0-9]+)?:/ {
-					line=$0; sub(/^Address([[:space:]]+[0-9]+)?:[[:space:]]*/, "", line);
-					split(line, tok, /[[:space:]]+/); ip=tok[1];
-					if (ip == "0.0.0.0" || ip == "::" || ip == "0:0:0:0:0:0:0:0") zero++;
-					else if (ip != "") real++;
-				}
-				END {
-					if (err) print "error";
-					else if (nxd && zero == 0 && real == 0) print "nxdomain";
-					else if (zero > 0 && real == 0) print "zero_ip";
-					else if (zero > 0 && real > 0) print "mixed";
-					else if (real > 0 && rc == 0) print "resolved";
-					else print "error";
-				}')
-				local ok_flag="true"
-				[ "$dns_st" = "error" ] && ok_flag="false"
-				printf '{"ok":%s,"status":"%s","out":"%s"}\n' "$ok_flag" "$dns_st" "$(json_escape "$out")"
-			else
-				out=$(ping -c 1 -W 2 "$target" 2>&1 | head -n 4)
-				rc=$?
-				[ "$rc" -eq 0 ] && printf '{"ok":true,"status":"resolved","out":"%s"}\n' "$(json_escape "$out")" || printf '{"ok":false,"status":"error","out":"%s"}\n' "$(json_escape "$out")"
-			fi
-			;;
-		*)
-			echo '{"ok":false,"status":"error","err":"invalid diag type"}'
-			return 1
-			;;
-	esac
-}
 
 do_set_gsheet() {
 	local enabled="$1" url="$2" secret="$3"
@@ -816,24 +735,6 @@ return M
 EOF
 	rm -f /tmp/luci-indexcache
 	luci-reload >/dev/null 2>&1
-}
-
-do_toggle_feature() {
-	local key="$1" val="$2"
-	case "$key" in
-		https|downloadlogs|twt|wifi_mu_mimo) ;;
-		*) echo '{"ok":false,"err":"invalid feature"}'; return 1 ;;
-	esac
-	[ "$val" = "0" ] || [ "$val" = "1" ] || { echo '{"ok":false,"err":"invalid value"}'; return 1; }
-	feat_set "$key" "$val"
-	apply_xqfeatures_overlay
-	echo '{"ok":true}'
-}
-
-do_drop_cache() {
-	sync
-	echo 3 > /proc/sys/vm/drop_caches 2>/dev/null
-	echo '{"ok":true}'
 }
 
 do_apply_boot() {
@@ -1042,10 +943,6 @@ do_status() {
 	[ -z "$wifi_cc" ] && wifi_cc=$(uci -q show wireless | awk -F"'" '/\.country=/{print $2; exit}')
 	[ -z "$wifi_cc" ] && wifi_cc="CN"
 
-	local f_https=$(feat_get https); [ -z "$f_https" ] && f_https=0
-	local f_logs=$(feat_get downloadlogs); [ -z "$f_logs" ] && f_logs=0
-	local f_twt=$(feat_get twt); [ -z "$f_twt" ] && f_twt=0
-	local f_mimo=$(feat_get wifi_mu_mimo); [ -z "$f_mimo" ] && f_mimo=0
 
 	# 7. Traffic JSON
 	local traffic_json='{}'
@@ -1059,8 +956,6 @@ do_status() {
 		"$st_telemetry" "$st_isp" "$p_isp" "$b_ota" "$c_ota" "$st_plugin" "$p_plugin" "$b_accel" "$c_accel" "$st_telnet" "$p_telnet" "$bind_telnet" "$st_pppoe" "$p_pppoe" "$st_smart" "$p_smart" "$c_smart" "$st_miot" "$st_upnp" "$p_upnp" "$st_igmp" "$p_igmp" "$st_led" "$st_ssh" "$p_ssh" "$bind_ssh"
 	printf '"tools":{"dns":"%s","watchdog":"%s","watchdog_halted":%s,"watchdog_log":"%s","wifi_country":"%s","gsheet":{"enabled":%s,"url":"%s","has_secret":%s,"queue":%s,"log":"%s"}},' \
 		"$dns_preset" "$wd_mode" "$wd_halted" "$(json_escape "$wd_log")" "$wifi_cc" "$gs_en" "$(json_escape "$gs_url")" "$gs_has_sec" "${gs_q:-0}" "$(json_escape "$gs_log")"
-	printf '"features":{"https":%s,"downloadlogs":%s,"twt":%s,"wifi_mu_mimo":%s},' \
-		"$f_https" "$f_logs" "$f_twt" "$f_mimo"
 	printf '"traffic":%s}\n' "$traffic_json"
 }
 
@@ -1068,17 +963,14 @@ case "$1" in
 	status)               do_status ;;
 	panel_system)         do_status system ;;
 	panel_settings)       do_status settings ;;
-	toggle_service|restore_service|apply_recommended|restore_services) do_service_action "$@" ;;
+	toggle_service|restore_service|restore_services) do_service_action "$@" ;;
 	set_dns)              do_set_dns "$2" ;;
 	toggle_watchdog)      do_toggle_watchdog "$2" ;;
 	clear_watchdog_error) do_clear_watchdog_error ;;
 	watchdog_tick)        do_watchdog_tick ;;
-	diag)                 do_diag "$2" "$3" ;;
 	set_gsheet)           do_set_gsheet "$2" "$3" "$4" ;;
 	test_gsheet)          do_test_gsheet ;;
 	set_wifi_country)     do_set_wifi_country "$2" ;;
-	toggle_feature)       do_toggle_feature "$2" "$3" ;;
-	drop_cache)           do_drop_cache ;;
 	apply_boot)           do_apply_boot ;;
 	*)                    echo '{"ok":false,"err":"invalid command"}'; exit 1 ;;
 esac
