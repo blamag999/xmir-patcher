@@ -4,6 +4,7 @@ STOP=90
 USE_PROCD=1
 BASE=/opt/tx3-dns
 start_service() {
+    # Fail closed before either supervisor exists; dnsmasq starts later (START=19).
     sh "$BASE/apply.sh" fallback || return 1
     rm -f /tmp/tx3-dns/heartbeat
     procd_open_instance controller

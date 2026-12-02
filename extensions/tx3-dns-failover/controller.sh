@@ -27,5 +27,7 @@ while :; do
     printf '%s mode=%s good=%s bad=%s\n' "$(date +%H:%M:%S)" "$mode" "$successes" "$failures" >"$dir/debug.new"
     mv -f "$dir/debug.new" "$dir/debug"
     heartbeat
+    # The measured device cadence is three seconds: 2 failures ~= 6 seconds,
+    # 3 successes plus bounded probes ~= 14 seconds. Keep this value stable.
     sleep 3
 done
