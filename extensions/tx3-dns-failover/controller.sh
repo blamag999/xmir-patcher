@@ -1,11 +1,11 @@
 #!/bin/sh
-# Run under procd. All persistent config changes are installer-owned.
+# Two-state controller, verified TCP probe method on CR8806.
 set -eu
 base=$(dirname "$0")
 dir=/tmp/tx3-dns
 . "$base/state.sh"
 sh "$base/apply.sh" fallback
-mode=fallback; successes=0; failures=0; public_fail=0
+mode=fallback; successes=0; failures=0
 trap 'exit 0' INT TERM
 trap 'sh "$base/apply.sh" fallback || true' EXIT
 heartbeat() {
@@ -14,30 +14,18 @@ heartbeat() {
 }
 while :; do
     heartbeat
-    actual=$(cat "$dir/mode" 2>/dev/null || echo fallback)
-    if [ "$actual" != "$mode" ]; then mode=$actual; successes=0; failures=0; fi
-    state_mode=$mode
-    [ "$mode" != wan ] || state_mode=fallback
-    if sh "$base/probe.sh" 192.168.31.11; then result=ok; else result=fail; fi
-    next=$(transition "$state_mode" "$successes" "$failures" "$result")
+    actual=$(cat "$dir/mode" 2>/dev/null || echo unknown)
+    if [ "$actual" != "$mode" ]; then
+        case "$actual" in primary|fallback) mode=$actual;; *) sh "$base/apply.sh" fallback; mode=fallback;; esac
+        successes=0; failures=0
+    fi
+    if sh "$base/probe.sh"; then result=ok; else result=fail; fi
+    next=$(transition "$mode" "$successes" "$failures" "$result")
     set -- $next
-    desired=$1; successes=$2; failures=$3
-    if [ "$desired" = fallback ]; then
-        if sh "$base/probe.sh" 94.140.14.14 || sh "$base/probe.sh" 94.140.15.15; then
-            public_fail=0
-        else
-            [ "$public_fail" -ge 2 ] || public_fail=$((public_fail+1))
-            if [ "$public_fail" -ge 2 ] || [ "$mode" = wan ]; then desired=wan; fi
-        fi
-    else
-        public_fail=0
-    fi
-    if [ "$desired" != "$mode" ]; then
-        if sh "$base/apply.sh" "$desired"; then
-            logger -t tx3-dns "$mode -> $desired"
-            mode=$desired
-        fi
-    fi
+    if [ "$1" != "$mode" ]; then sh "$base/apply.sh" "$1"; fi
+    mode=$1; successes=$2; failures=$3
+    printf '%s mode=%s good=%s bad=%s\n' "$(date +%H:%M:%S)" "$mode" "$successes" "$failures" >"$dir/debug.new"
+    mv -f "$dir/debug.new" "$dir/debug"
     heartbeat
-    sleep 4
+    sleep 3
 done
