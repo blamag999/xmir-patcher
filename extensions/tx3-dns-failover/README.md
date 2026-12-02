@@ -1,6 +1,6 @@
-# CR8806 DNS failover candidate
-HOLD MERGE. No live integration yet.
-Run sh inventory.sh on CR8806; return output before selecting the dnsmasq adapter. It does not change UCI, flash or services.
-Run sh test-state.sh for transition tests. render-resolvers.sh renders the primary or fallback resolver file to stdout only.
-watch.sh accepts two executable adapters: probe (real DNS response, fresh name, known valid answer, bounded timeout) and apply (atomic update of dedicated resolver file). Do not point apply at WAN-owned resolv.conf.auto. A separate supervisor must restore fallback even if watch is SIGKILLed. No production adapter or supervisor is included: the firmware's actual dnsmasq ownership, reload semantics, local DNS and IPv6 must be established first.
-Test with TX3 disabled/unplugged, Blocky stopped, watchdog killed, router reboot, DNS upstream outage and recovery. Verify local names and DHCP unchanged. Do not advertise TX3 to LAN clients. No flash writes during polling.
+# CR8806 / AdGuard Home DNS failover
+Candidate only; HOLD MERGE / NO RELEASE.
+See docs/ADGUARD-DNS-FAILOVER-UAT.md for the measured 6s / 14s state transitions. The device-installed prototype is not identical to this repository candidate.
+Two states, TX3 192.168.31.11:53 and fixed AdGuard public DNS fallback. Preserve WAN resolver, DHCP, NAT and LAN local DNS. Direct TCP DNS probe uses BusyBox timeout -t, nc and hexdump (not nslookup). Cached example.com answers do not prove upstream connectivity.
+Fresh install only: sh test-state.sh, inspect scripts, then sh install.sh --activate with local operator approval. Do not run on existing installation; use a separately reviewed upgrade procedure. Rollback: sh /opt/tx3-dns/rollback.sh.
+Remaining UAT: uncached DNS during fallback, watchdog hang, dnsmasq PID continuity, cold reboot, IPv6 client DNS, rollback. No routine flash writes. Do not change router until approved.
