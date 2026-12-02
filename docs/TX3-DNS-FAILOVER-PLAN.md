@@ -1,0 +1,10 @@
+# CR8806 DNS failover — extension plan
+Status: PLANNED / HOLD MERGE / NO DEPLOY / NO RELEASE
+Companion: blamag999/tx3-asf-monitor feature/tx3-home-server.
+Preserve current NAT, DHCP, firewall, Custom Panel, traffic accounting, Google Sheets and firmware recovery. No changes to live device without separate test authorization.
+
+## Design
+CR8806 remains the only advertised LAN DNS and gateway. Keep local DNS on router. Prefer TX3 Blocky only when real DNS health checks pass. On failure use AdGuard public DNS 94.140.14.14 and 94.140.15.15; define emergency fallback policy explicitly (privacy/filtering tradeoff). Start in fallback on boot. Check every 5 s, bounded 1 s timeout, 2 consecutive failures to fallback, 3 successes to recover; target <=12 s fallback subject to device tests. Use non-blocked known probe and validate DNS response, avoid mistaking valid blocked/NXDOMAIN replies for outage; account for cache and upstream failure. TX3 upstream must be independent of CR8806. Verify actual firmware dnsmasq version, busybox utilities, configuration ownership, reload semantics and IPv6 DNS advertisement before coding. Do not assume SIGHUP reloads arbitrary config. Prefer runtime resolver file update atomically if supported; avoid DNS daemon restart, flash writes, and per-probe logs. Log transitions only; transient state in /tmp. Fail safe if watcher exits; design watchdog and rollback; do not rely solely on watcher for DNS availability. Keep changes independent of hybrid panel and existing services. Show compact failover status if safe.
+
+## Acceptance
+Test on real CR8806 with TX3 off, unplugged, Blocky stopped/hung, upstream failure, boot order, router reboot, repeated flaps, watcher failure, invalid config and rollback. Check UDP/TCP, IPv4/IPv6 where enabled, LAN local names, internet throughput, DHCP/NAT/firewall and existing monitoring. Measure actual transition and resource use; document DNS interruption and client identity limitation. Verify no forwarding loops, no uncontrolled flash writes, no exposed WAN resolver. Commit and verify remote SHA; no merge or release until explicit owner acceptance of both branches.
