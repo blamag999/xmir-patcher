@@ -6,152 +6,687 @@
   <title>Xiaomi CR8806 Cloud Dashboard</title>
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
   <style>
-    :root{color-scheme:dark;--bg:#0a1020;--surface:#111d30;--raised:#17263b;--border:#2d405a;--text:#f1f6ff;--muted:#b5c6d9;--quiet:#91a8c2;--accent:#60a5fa;--good:#86efac;--bad:#fda4af;--warning:#fcd34d;--radius:16px}
-    *{box-sizing:border-box}html{scroll-behavior:smooth}body{margin:0;background:var(--bg);color:var(--text);font:16px/1.55 system-ui,-apple-system,"Segoe UI",sans-serif}
-    a{color:var(--accent)}a:focus-visible,button:focus-visible,[tabindex]:focus-visible{outline:3px solid var(--accent);outline-offset:3px}
-    .skip{position:absolute;top:-100px;left:16px;background:var(--text);color:var(--bg);padding:10px 16px;z-index:5}.skip:focus{top:10px}
-    .wrap{max-width:1320px;margin:auto;padding:28px clamp(16px,3vw,36px) 56px}
-    .hd{display:flex;justify-content:space-between;align-items:flex-start;flex-wrap:wrap;gap:20px;margin-bottom:22px;padding-bottom:22px;border-bottom:1px solid var(--border)}
-    .eyebrow{display:block;color:var(--accent);font-size:12px;font-weight:750;letter-spacing:.14em;text-transform:uppercase;margin-bottom:4px}
-    h1{margin:0;font-size:clamp(25px,3vw,36px);font-weight:760;letter-spacing:-.035em;line-height:1.2}
-    .lead{margin:6px 0 0;color:var(--muted);font-size:14px}
-    .header-status{text-align:right;max-width:100%;display:flex;flex-direction:column;align-items:flex-end;gap:8px}
-    .badge{display:inline-flex;align-items:center;gap:7px;padding:5px 10px;border-radius:100px;border:1px solid var(--border);background:var(--raised);color:var(--muted);font-size:12px;font-weight:700;line-height:1.5;overflow-wrap:anywhere}
-    .badge.on{background:#103929;border-color:#347b59;color:var(--good)}.badge.off{background:#461d2b;border-color:#965066;color:var(--bad)}.badge.warn{background:#46341c;border-color:#927034;color:var(--warning)}
-    .section-head{display:flex;justify-content:space-between;align-items:baseline;gap:12px;margin:26px 0 12px}
-    .section-head h2{margin:0;font-size:18px;font-weight:720;letter-spacing:-.01em}.section-head p{margin:0;color:var(--quiet);font-size:13px}
-    .grid-4{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px}
-    .grid-2{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
-    .card{min-width:0;background:var(--surface);border:1px solid var(--border);border-radius:var(--radius);padding:20px;box-shadow:0 4px 16px #03091424}
-    .kpi-card{position:relative;overflow:hidden;border-top:3px solid #3b82f6}.kpi-card:nth-child(2){border-top-color:#34d399}.kpi-card:nth-child(3){border-top-color:#c4b5fd}.kpi-card:nth-child(4){border-top-color:#fbbf24}
-    .kpi-label{font-size:12px;font-weight:720;letter-spacing:.07em;color:var(--muted);text-transform:uppercase;margin-bottom:14px}
-    .kpi-val{font-size:clamp(24px,2.8vw,34px);font-weight:780;line-height:1.25;letter-spacing:-.03em;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
-    .kpi-val.compact{font-size:clamp(19px,2vw,25px)}.kpi-sub{font-size:13px;color:var(--muted);margin-top:7px;overflow-wrap:anywhere}
-    .card-hd{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;margin-bottom:12px}
-    .card h3{margin:0;color:var(--text);font-size:15px;font-weight:700;letter-spacing:0}
-    .chart-box{position:relative;height:260px;min-height:220px}.chart-box.tall{height:300px}.chart-box canvas{width:100%!important;height:100%!important}
-    .span-full{grid-column:1/-1}.table-region{max-width:100%;overflow-x:auto;overscroll-behavior-inline:contain}
-    table{width:100%;min-width:420px;border-collapse:collapse;font-size:13px;font-variant-numeric:tabular-nums}
-    th,td{padding:10px 12px;text-align:left;border-bottom:1px solid var(--border);white-space:nowrap}
-    th{color:var(--muted);font-weight:680}td:last-child{font-weight:740;color:var(--text)}tbody tr:hover{background:var(--raised)}
-    .status-strip{display:flex;flex-wrap:wrap;gap:12px;align-items:center;padding:16px 20px;background:var(--surface);border:1px solid var(--border);border-radius:var(--radius)}
-    .status-item{display:flex;flex-wrap:wrap;gap:6px;align-items:baseline;font-variant-numeric:tabular-nums;min-width:0}
-    .status-label{font-size:12px;color:var(--muted);font-weight:700;text-transform:uppercase;letter-spacing:.05em}
-    .status-value{font-size:14px;font-weight:700;overflow-wrap:anywhere}
-    .status-sep{height:22px;width:1px;background:var(--border)}
-    .meter{height:10px;border-radius:99px;overflow:hidden;background:#34465e;margin-top:14px}
-    .meter-fill{height:100%;width:0;background:var(--accent);border-radius:99px}
-    .meter-fill.cpu{background:#60a5fa}.meter-fill.ram{background:#a78bfa}.meter-fill.temp{background:#fbbf24}
-    .device-layout{display:flex;align-items:center;gap:20px;flex-wrap:wrap}
-    .device-total{font-size:36px;font-weight:780;line-height:1.1;font-variant-numeric:tabular-nums}
-    .device-main{flex:1;min-width:0}.device-bar{display:flex;overflow:hidden;width:100%;height:20px;border-radius:8px;background:#34465e;margin:12px 0 15px}
-    .device-segment{height:100%;min-width:0}.device-legend{display:flex;gap:10px 20px;flex-wrap:wrap;margin:0;padding:0;list-style:none}
-    .device-legend li{display:flex;align-items:center;gap:7px;color:var(--muted);font-size:13px}
-    .swatch{width:11px;height:11px;flex:none;border-radius:3px}
-    .details-panel{margin-top:22px;background:var(--surface);border:1px solid var(--border);border-radius:var(--radius);padding:0 18px}
-    .details-panel summary{cursor:pointer;padding:17px 0;font-weight:720;min-height:50px}.details-panel[open] summary{border-bottom:1px solid var(--border)}
-    .diagnostic-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;padding:18px 0}
-    .diagnostic-grid dt{font-size:12px;color:var(--muted)}.diagnostic-grid dd{margin:3px 0 0;font-weight:680;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
-    .footnote{color:var(--quiet);font-size:12px;margin:24px 0 0}
-    .chart-fallback{padding:20px;color:var(--warning);border:1px dashed var(--border);border-radius:12px}
-    /* Compact desktop: preserve readable type while removing repeated headings and panels. */
-    .wrap{max-width:1200px;padding:12px 20px 18px}
-    .hd{min-height:50px;align-items:center;gap:12px;margin:0 0 10px;padding:0 0 9px}
-    .hd-title{display:flex;align-items:baseline;gap:12px;flex-wrap:wrap}
-    .hd h1{font-size:22px;line-height:1.2;white-space:nowrap}
-    .eyebrow{font-size:11px;margin:0}
-    .header-status{flex-direction:row;align-items:center;justify-content:flex-end;flex-wrap:wrap;gap:10px;text-align:right}
-    .status-item{gap:5px}.status-value{font-size:13px}
-    .dashboard-layout{display:grid;grid-template-rows:auto auto minmax(0,1fr) auto auto;gap:10px}
-    .grid-3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
-    .grid-2{gap:10px}.card{padding:12px 16px;border-radius:12px}
-    .kpi-card{border-top-width:2px}
-    .kpi-label{font-size:11px;margin-bottom:3px;letter-spacing:.04em}
-    .kpi-val{font-size:26px}
-    .kpi-sub{font-size:12px;margin-top:3px;line-height:1.35}
-    .meter{height:7px;margin-top:8px}
-    .chart-box{height:clamp(190px,27vh,236px);min-height:0}
-    .chart-panel .card-hd{margin-bottom:5px}
-    .chart-panel .kpi-sub{margin:0 0 4px}
-    .chart-panel h3{font-size:14px}
-    .device-card{padding:10px 14px}
-    .device-layout{gap:15px;flex-wrap:nowrap}
-    .device-total{font-size:27px}
-    .device-main{flex:1}
-    .device-bar{height:13px;margin:4px 0 7px}
-    .device-legend{gap:4px 16px}
-    .device-legend li{font-size:12px}
-    #device-note{font-size:11px;margin-top:5px}
-    .detail-row{display:grid;grid-template-columns:1fr 1fr;gap:10px}
-    .details-panel{margin:0;padding:0 12px;border-radius:10px;min-width:0}
-    .details-panel summary{padding:9px 0;min-height:40px;font-size:13px}
-    .detail-content{max-height:270px;overflow:auto;padding:8px 0}
-    .diagnostic-grid{padding:6px 0;gap:8px}
-    .footnote{margin:6px 0 0;font-size:11px;line-height:1.3}
-    @media(max-width:1050px){.grid-3{grid-template-columns:repeat(3,minmax(0,1fr))}.wrap{padding:12px 16px 18px}.hd-title{gap:5px}.header-status{gap:8px}}
-    @media(max-width:700px){
-      .wrap{padding:14px 12px 22px}
-      .hd{align-items:flex-start;flex-wrap:wrap}
-      .hd-title{display:block}.hd h1{font-size:23px}
-      .header-status{justify-content:flex-start;text-align:left}
-      .dashboard-layout{gap:10px}
-      .grid-3{grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
-      .grid-3 .card{padding:10px 8px}
-      .grid-3 .kpi-val{font-size:clamp(19px,5vw,24px)}
-      .grid-2,.detail-row{grid-template-columns:minmax(0,1fr)}
-      .card{padding:12px}.chart-box{height:230px}
-      .device-layout{align-items:flex-start;gap:10px}
-      .device-total{font-size:24px}
-      .device-legend{gap:3px 9px}
-      .device-legend li{font-size:11px}
+    :root {
+      color-scheme: light;
+      font: 14px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, system-ui, sans-serif;
+      --bg: #f3f6fb;
+      --surface: #ffffff;
+      --surface-2: #f8fafc;
+      --line: #e2e8f0;
+      --line-soft: #edf2f7;
+      --text: #0f172a;
+      --muted: #64748b;
+      --quiet: #94a3b8;
+      --shadow: 0 1px 3px rgba(15, 23, 42, 0.05), 0 1px 2px rgba(15, 23, 42, 0.03);
+      --blue: #2563eb;
+      --blue-bg: rgba(37, 99, 235, 0.10);
+      --teal: #0d9488;
+      --teal-bg: rgba(13, 148, 136, 0.10);
+      --teal-line: rgba(13, 148, 136, 0.28);
+      --violet: #7c3aed;
+      --violet-bg: rgba(124, 58, 237, 0.10);
+      --orange: #ea580c;
+      --amber: #d97706;
+      --amber-bg: rgba(217, 119, 6, 0.11);
+      --amber-line: rgba(217, 119, 6, 0.30);
+      --red: #dc2626;
+      --red-bg: rgba(220, 38, 38, 0.10);
+      --red-line: rgba(220, 38, 38, 0.28);
+      --chart-text: #475569;
+      --chart-grid: rgba(148, 163, 184, 0.22);
+      --radius: 12px;
+      background: var(--bg);
+      color: var(--text);
     }
-    @media(max-width:390px){.grid-3{grid-template-columns:repeat(3,minmax(0,1fr))}.grid-3 .kpi-label{font-size:10px}.header-status .status-value{font-size:12px}}
-    @media(max-width:1050px){.grid-4{grid-template-columns:repeat(2,minmax(0,1fr))}}
-    @media(max-width:700px){.wrap{padding:18px 14px 40px}.hd{gap:12px}.header-status{align-items:flex-start;text-align:left}.grid-4,.grid-2{grid-template-columns:minmax(0,1fr)}.card{padding:16px}.status-strip{padding:14px}.status-sep{display:none}.status-item{width:calc(50% - 8px)}.diagnostic-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.section-head{align-items:flex-start;flex-direction:column;gap:2px}.chart-box{height:240px}.badge{max-width:100%}}
-    /* Five-card monitoring layout: detail visualizations are opt-in. */
-    .dashboard-layout{display:grid;grid-template-rows:auto auto auto;gap:10px}
-    .grid-5{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:10px}
-    .grid-5 .kpi-card{min-width:0;padding:12px 14px}
-    .grid-5 .kpi-val{font-size:clamp(20px,2.15vw,29px)}
-    .grid-5 .kpi-sub{font-size:11px;line-height:1.35;overflow-wrap:anywhere}
-    .grid-5 .meter{margin-top:9px}
-    .grid-5 .kpi-label{font-size:11px;letter-spacing:.03em}
-    .warning-line{display:none;align-items:center;gap:8px;margin:0;border:1px solid #927034;
-      border-radius:10px;background:#46341c;color:var(--warning);font-size:12px;padding:8px 12px}
-    .warning-line.active{display:flex}
-    .traffic-details{padding:0 14px}
-    .traffic-details summary{display:flex;align-items:center;justify-content:space-between;gap:12px;cursor:pointer;
-      min-height:46px;font-size:14px;font-weight:700;list-style:none}
-    .traffic-details summary::-webkit-details-marker{display:none}
-    .traffic-details summary::after{content:'▾';font-size:18px;color:var(--accent)}
-    .traffic-details[open] summary::after{content:'▴'}
-    .traffic-detail-content{border-top:1px solid var(--border);padding:12px 0 16px}
-    .traffic-detail-content .grid-2{margin-bottom:12px;grid-template-columns:minmax(0,1.85fr) minmax(0,1fr)}
-    .month-summary-row{border-bottom:1px solid var(--border);padding:10px 0}
-    .month-summary-head{display:flex;justify-content:space-between;gap:12px;font-size:13px}
-    .month-summary-head strong{font-variant-numeric:tabular-nums}
-    .month-summary-track{height:9px;border-radius:7px;background:var(--raised);display:flex;overflow:hidden;margin:8px 0}
-    .month-summary-track span{display:block;height:100%}
-    .month-summary-breakdown{color:var(--muted);font-size:11px;font-variant-numeric:tabular-nums}
-    .chart-empty{display:flex;align-items:center;justify-content:center;height:100%;color:var(--muted);font-size:13px;text-align:center}
-    .chart-empty[hidden]{display:none}
-    #traffic-month:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
-    .traffic-detail-content .chart-box{height:240px;min-height:180px}
-    #traffic-month{color:inherit;background:#142338;border:1px solid var(--border);border-radius:6px;padding:4px 8px}
-    .year-total td{font-weight:bold;border-top:2px solid var(--border);background:rgba(148,163,184,.08)}
-    .chart-panel .card-hd{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
-    .traffic-detail-content .table-region{max-height:270px}
-    .footnote{margin:0}
-    @media(max-width:1050px){.grid-5{grid-template-columns:repeat(3,minmax(0,1fr))}}
-    @media(max-width:700px){
-      .grid-5{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
-      .grid-5 .kpi-card{padding:11px}
-      .grid-5 .kpi-val{font-size:24px}
-      .traffic-details{padding:0 12px}
-      .traffic-detail-content .grid-2{grid-template-columns:1fr}
+
+    :root[data-theme="dark"] {
+      color-scheme: dark;
+      --bg: #0b1120;
+      --surface: #111a2e;
+      --surface-2: #162238;
+      --line: #23324a;
+      --line-soft: #1b283d;
+      --text: #f1f5f9;
+      --muted: #94a3b8;
+      --quiet: #64748b;
+      --shadow: 0 2px 8px rgba(0, 0, 0, 0.28);
+      --blue: #60a5fa;
+      --blue-bg: rgba(96, 165, 250, 0.14);
+      --teal: #2dd4bf;
+      --teal-bg: rgba(45, 212, 191, 0.13);
+      --teal-line: rgba(45, 212, 191, 0.32);
+      --violet: #a78bfa;
+      --violet-bg: rgba(167, 139, 250, 0.14);
+      --orange: #fb923c;
+      --amber: #fbbf24;
+      --amber-bg: rgba(251, 191, 36, 0.14);
+      --amber-line: rgba(251, 191, 36, 0.34);
+      --red: #f87171;
+      --red-bg: rgba(248, 113, 113, 0.14);
+      --red-line: rgba(248, 113, 113, 0.32);
+      --chart-text: #cbd5e1;
+      --chart-grid: rgba(148, 163, 184, 0.14);
     }
-    @media(min-width:701px) and (max-width:1050px){.grid-5 .kpi-card{min-height:88px}}
-    @media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}}
+
+    *, *::before, *::after { box-sizing: border-box; }
+    html { scroll-behavior: smooth; }
+
+    body {
+      margin: 0;
+      min-height: 100vh;
+      background:
+        radial-gradient(64rem 24rem at 90% -8%, var(--blue-bg), transparent),
+        radial-gradient(52rem 22rem at 8% -6%, var(--teal-bg), transparent),
+        var(--bg);
+      color: var(--text);
+      -webkit-font-smoothing: antialiased;
+      transition: background-color 0.2s ease, color 0.2s ease;
+    }
+
+    a { color: var(--blue); }
+    a:focus-visible, button:focus-visible, select:focus-visible, summary:focus-visible, [tabindex]:focus-visible {
+      outline: 2px solid var(--blue);
+      outline-offset: 2px;
+    }
+
+    .skip {
+      position: absolute;
+      top: -100px;
+      left: 16px;
+      background: var(--text);
+      color: var(--bg);
+      padding: 8px 14px;
+      border-radius: 8px;
+      font-weight: 600;
+      z-index: 10;
+    }
+    .skip:focus { top: 10px; }
+
+    .wrap {
+      max-width: 1220px;
+      margin: 0 auto;
+      padding: 18px clamp(14px, 3vw, 28px) 36px;
+    }
+
+    /* Header */
+    .hd {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 12px 16px;
+      margin-bottom: 16px;
+      padding-bottom: 14px;
+      border-bottom: 1px solid var(--line);
+    }
+
+    .hd-title {
+      display: flex;
+      align-items: baseline;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+
+    h1 {
+      margin: 0;
+      font-size: clamp(19px, 2.2vw, 23px);
+      font-weight: 750;
+      letter-spacing: -0.025em;
+      line-height: 1.2;
+    }
+
+    .eyebrow {
+      color: var(--blue);
+      font-size: 11.5px;
+      font-weight: 700;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+    }
+
+    .header-status {
+      display: flex;
+      align-items: center;
+      justify-content: flex-end;
+      flex-wrap: wrap;
+      gap: 8px 14px;
+    }
+
+    .badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      padding: 4px 10px;
+      border-radius: 999px;
+      border: 1px solid var(--line);
+      background: var(--surface);
+      color: var(--muted);
+      font-size: 12px;
+      font-weight: 650;
+      line-height: 1.3;
+      max-width: 100%;
+      overflow-wrap: anywhere;
+    }
+
+    .badge.on {
+      background: var(--teal-bg);
+      border-color: var(--teal-line);
+      color: var(--teal);
+    }
+
+    .badge.off {
+      background: var(--red-bg);
+      border-color: var(--red-line);
+      color: var(--red);
+    }
+
+    .badge.warn {
+      background: var(--amber-bg);
+      border-color: var(--amber-line);
+      color: var(--amber);
+    }
+
+    .dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: currentColor;
+      flex-shrink: 0;
+      position: relative;
+    }
+
+    .badge.on .dot::after {
+      content: "";
+      position: absolute;
+      inset: -3px;
+      border-radius: 50%;
+      border: 2px solid currentColor;
+      opacity: 0.45;
+      animation: pulse 2s ease-out infinite;
+    }
+
+    @keyframes pulse {
+      0% { transform: scale(0.8); opacity: 0.65; }
+      100% { transform: scale(1.85); opacity: 0; }
+    }
+
+    .status-item {
+      display: inline-flex;
+      align-items: baseline;
+      gap: 5px;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .status-label {
+      font-size: 11px;
+      color: var(--muted);
+      font-weight: 650;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+    }
+
+    .status-value {
+      font-size: 13px;
+      font-weight: 700;
+      color: var(--text);
+    }
+
+    .theme-btn {
+      font: inherit;
+      font-size: 12.5px;
+      font-weight: 600;
+      color: var(--text);
+      background: var(--surface);
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      min-height: 32px;
+      padding: 0 10px;
+      cursor: pointer;
+      box-shadow: var(--shadow);
+      transition: border-color 0.15s ease, background-color 0.15s ease;
+    }
+
+    .theme-btn:hover {
+      border-color: var(--blue);
+      background: var(--surface-2);
+    }
+
+    /* Layout */
+    .dashboard-layout {
+      display: grid;
+      gap: 12px;
+    }
+
+    .grid-5 {
+      display: grid;
+      grid-template-columns: repeat(5, minmax(0, 1fr));
+      gap: 10px;
+    }
+
+    .grid-2 {
+      display: grid;
+      grid-template-columns: minmax(0, 1.85fr) minmax(0, 1fr);
+      gap: 12px;
+    }
+
+    .card {
+      min-width: 0;
+      background: var(--surface);
+      border: 1px solid var(--line);
+      border-radius: var(--radius);
+      padding: 14px 16px;
+      box-shadow: var(--shadow);
+    }
+
+    /* KPI Cards */
+    .kpi-card {
+      border-top: 3px solid var(--accent, var(--blue));
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      transition: transform 0.15s ease;
+    }
+
+    .kpi-card:hover { transform: translateY(-1px); }
+
+    .kpi-card:nth-child(1) { --accent: var(--blue); --accent-bg: var(--blue-bg); }
+    .kpi-card:nth-child(2) { --accent: var(--violet); --accent-bg: var(--violet-bg); }
+    .kpi-card:nth-child(3) { --accent: var(--orange); --accent-bg: var(--amber-bg); }
+    .kpi-card:nth-child(4) { --accent: var(--teal); --accent-bg: var(--teal-bg); }
+    .kpi-card:nth-child(5) { --accent: var(--blue); --accent-bg: var(--blue-bg); }
+
+    .kpi-top {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+
+    .kpi-label {
+      font-size: 11.5px;
+      font-weight: 700;
+      letter-spacing: 0.04em;
+      color: var(--muted);
+      text-transform: uppercase;
+    }
+
+    .kpi-icon {
+      width: 26px;
+      height: 26px;
+      border-radius: 7px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      background: var(--accent-bg);
+      color: var(--accent);
+      flex-shrink: 0;
+    }
+
+    .kpi-icon svg {
+      width: 14px;
+      height: 14px;
+      stroke: currentColor;
+      fill: none;
+      stroke-width: 2;
+      stroke-linecap: round;
+      stroke-linejoin: round;
+    }
+
+    .kpi-val {
+      font-size: clamp(20px, 2.2vw, 27px);
+      font-weight: 750;
+      line-height: 1.2;
+      letter-spacing: -0.03em;
+      font-variant-numeric: tabular-nums;
+      margin-top: 6px;
+      overflow-wrap: anywhere;
+    }
+
+    .kpi-sub {
+      font-size: 11.5px;
+      color: var(--muted);
+      margin-top: 4px;
+      line-height: 1.35;
+      overflow-wrap: anywhere;
+    }
+
+    .meter {
+      height: 6px;
+      border-radius: 999px;
+      overflow: hidden;
+      background: var(--line-soft);
+      margin-top: 10px;
+    }
+
+    .meter-fill {
+      height: 100%;
+      width: 0;
+      background: var(--accent, var(--blue));
+      border-radius: 999px;
+      transition: width 0.35s ease, background-color 0.25s ease;
+    }
+
+    /* Connected Devices */
+    .device-card {
+      padding: 12px 16px;
+    }
+
+    .device-layout {
+      display: flex;
+      align-items: center;
+      gap: 18px;
+    }
+
+    .device-total {
+      font-size: 28px;
+      font-weight: 780;
+      line-height: 1.1;
+      font-variant-numeric: tabular-nums;
+      color: var(--text);
+    }
+
+    .device-main {
+      flex: 1;
+      min-width: 0;
+    }
+
+    .device-bar {
+      display: flex;
+      overflow: hidden;
+      width: 100%;
+      height: 12px;
+      border-radius: 999px;
+      background: var(--line-soft);
+      margin: 4px 0 9px;
+      gap: 2px;
+    }
+
+    .device-segment {
+      height: 100%;
+      min-width: 0;
+      border-radius: 2px;
+    }
+
+    .device-legend {
+      display: flex;
+      gap: 6px 16px;
+      flex-wrap: wrap;
+      margin: 0;
+      padding: 0;
+      list-style: none;
+    }
+
+    .device-legend li {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      color: var(--text);
+      font-size: 12px;
+      font-weight: 500;
+    }
+
+    .swatch {
+      width: 10px;
+      height: 10px;
+      flex: none;
+      border-radius: 3px;
+    }
+
+    #device-note {
+      font-size: 11.5px;
+      margin: 6px 0 0;
+    }
+
+    /* System Alert */
+    .warning-line {
+      display: none;
+      align-items: center;
+      gap: 8px;
+      margin: 0;
+      border: 1px solid var(--amber-line);
+      border-radius: 10px;
+      background: var(--amber-bg);
+      color: var(--amber);
+      font-size: 12.5px;
+      font-weight: 600;
+      padding: 9px 14px;
+    }
+
+    .warning-line.active { display: flex; }
+
+    /* Traffic Details */
+    .traffic-details {
+      background: var(--surface);
+      border: 1px solid var(--line);
+      border-radius: var(--radius);
+      padding: 0 16px;
+      box-shadow: var(--shadow);
+    }
+
+    .traffic-details summary {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      cursor: pointer;
+      min-height: 46px;
+      font-size: 14.5px;
+      font-weight: 700;
+      list-style: none;
+      user-select: none;
+    }
+
+    .traffic-details summary::-webkit-details-marker { display: none; }
+    .traffic-details summary::after {
+      content: '▾';
+      font-size: 16px;
+      color: var(--blue);
+    }
+    .traffic-details[open] summary::after { content: '▴'; }
+
+    .summary-left {
+      display: flex;
+      align-items: baseline;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+
+    .traffic-detail-content {
+      border-top: 1px solid var(--line);
+      padding: 14px 0 16px;
+    }
+
+    .traffic-detail-content .grid-2 {
+      margin-bottom: 14px;
+    }
+
+    .chart-panel {
+      background: var(--surface-2);
+      box-shadow: none;
+    }
+
+    .card-hd {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      flex-wrap: wrap;
+      margin-bottom: 4px;
+    }
+
+    .card h3 {
+      margin: 0;
+      font-size: 14px;
+      font-weight: 700;
+    }
+
+    .month-label {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 12px;
+      color: var(--muted);
+      font-weight: 600;
+    }
+
+    #traffic-month {
+      font: inherit;
+      font-size: 12.5px;
+      font-weight: 600;
+      color: var(--text);
+      background: var(--surface);
+      border: 1px solid var(--line);
+      border-radius: 7px;
+      padding: 4px 8px;
+      cursor: pointer;
+    }
+
+    .chart-box {
+      position: relative;
+      height: 236px;
+      min-height: 180px;
+      margin-top: 8px;
+    }
+
+    .chart-box canvas {
+      width: 100% !important;
+      height: 100% !important;
+    }
+
+    .chart-empty {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      height: 100%;
+      color: var(--muted);
+      font-size: 13px;
+      text-align: center;
+    }
+
+    .chart-empty[hidden] { display: none; }
+
+    .chart-fallback {
+      padding: 20px;
+      color: var(--amber);
+      border: 1px dashed var(--line);
+      border-radius: 10px;
+    }
+
+    /* Monthly Summary Bars */
+    .month-summary-row {
+      border-bottom: 1px solid var(--line-soft);
+      padding: 9px 0;
+    }
+    .month-summary-row:last-child { border-bottom: 0; padding-bottom: 0; }
+
+    .month-summary-head {
+      display: flex;
+      justify-content: space-between;
+      gap: 10px;
+      font-size: 12.5px;
+    }
+
+    .month-summary-head strong {
+      font-variant-numeric: tabular-nums;
+      color: var(--text);
+    }
+
+    .month-summary-track {
+      height: 8px;
+      border-radius: 999px;
+      background: var(--line-soft);
+      display: flex;
+      overflow: hidden;
+      margin: 6px 0;
+    }
+
+    .month-summary-track span {
+      display: block;
+      height: 100%;
+    }
+
+    .month-summary-breakdown {
+      color: var(--muted);
+      font-size: 11.5px;
+      font-variant-numeric: tabular-nums;
+    }
+
+    /* Table */
+    .table-region {
+      max-width: 100%;
+      max-height: 270px;
+      overflow: auto;
+      border: 1px solid var(--line);
+      border-radius: 10px;
+      overscroll-behavior-inline: contain;
+    }
+
+    table {
+      width: 100%;
+      min-width: 420px;
+      border-collapse: collapse;
+      font-size: 13px;
+      font-variant-numeric: tabular-nums;
+    }
+
+    th, td {
+      padding: 8px 12px;
+      text-align: left;
+      border-bottom: 1px solid var(--line-soft);
+      white-space: nowrap;
+    }
+
+    thead th {
+      position: sticky;
+      top: 0;
+      background: var(--surface-2);
+      color: var(--muted);
+      font-size: 12px;
+      font-weight: 650;
+      border-bottom: 1px solid var(--line);
+      z-index: 1;
+    }
+
+    td:last-child {
+      font-weight: 700;
+      color: var(--text);
+    }
+
+    tbody tr:hover td {
+      background: var(--surface-2);
+    }
+
+    .year-total td {
+      font-weight: 700;
+      border-top: 2px solid var(--line);
+      background: var(--surface-2);
+    }
+
+    .footnote {
+      color: var(--quiet);
+      font-size: 11.5px;
+      margin: 2px 0 0;
+      line-height: 1.4;
+    }
+
+    @media (max-width: 1050px) {
+      .grid-5 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+    }
+
+    @media (max-width: 720px) {
+      .wrap { padding: 14px 12px 28px; }
+      .hd { align-items: flex-start; }
+      .header-status { justify-content: flex-start; }
+      .grid-5 { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+      .grid-5 .kpi-card { padding: 12px; }
+      .grid-2 { grid-template-columns: 1fr; }
+      .device-layout { flex-direction: column; align-items: flex-start; gap: 10px; }
+      .traffic-details { padding: 0 12px; }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      html { scroll-behavior: auto; }
+      .badge.on .dot::after { animation: none; }
+    }
   </style>
 </head>
 <body>
@@ -160,41 +695,82 @@
     <header class="hd">
       <div class="hd-title">
         <h1>CR8806 Dashboard</h1>
-        <span class="eyebrow">Network monitor</span>
+        <span class="eyebrow">Network Monitor</span>
       </div>
       <div class="header-status" aria-label="Router status">
-        <span id="status-badge" class="badge off" role="status" aria-live="polite">Checking connection…</span>
+        <span id="status-badge" class="badge off" role="status" aria-live="polite"><span class="dot"></span><span id="status-text">Checking connection…</span></span>
         <span class="status-item"><span class="status-label">Ping</span><span class="status-value" id="kpi-ping">—</span></span>
         <span class="status-item"><span class="status-label">Uptime</span><span class="status-value" id="kpi-uptime">—</span></span>
+        <button id="theme-toggle" class="theme-btn" type="button" aria-label="Toggle light and dark theme"></button>
       </div>
     </header>
+
     <main id="main" class="dashboard-layout">
       <section class="grid-5" aria-label="Router health and traffic summary">
         <article class="card kpi-card">
-          <div class="kpi-label">CPU</div><div class="kpi-val" id="kpi-cpu">—</div>
-          <div class="meter" role="progressbar" id="meter-cpu" aria-label="CPU usage" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><div class="meter-fill cpu" id="fill-cpu"></div></div>
+          <div>
+            <div class="kpi-top">
+              <div class="kpi-label">CPU</div>
+              <span class="kpi-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="2"/><rect x="9" y="9" width="6" height="6"/><path d="M9 1v3M15 1v3M9 20v3M15 20v3M20 9h3M20 14h3M1 9h3M1 14h3"/></svg></span>
+            </div>
+            <div class="kpi-val" id="kpi-cpu">—</div>
+          </div>
+          <div class="meter" role="progressbar" id="meter-cpu" aria-label="CPU usage" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><div class="meter-fill" id="fill-cpu"></div></div>
         </article>
+
         <article class="card kpi-card">
-          <div class="kpi-label">RAM</div><div class="kpi-val" id="kpi-ram">—</div>
-          <div class="meter" role="progressbar" id="meter-ram" aria-label="RAM usage" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><div class="meter-fill ram" id="fill-ram"></div></div>
+          <div>
+            <div class="kpi-top">
+              <div class="kpi-label">RAM</div>
+              <span class="kpi-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="2" y="6" width="20" height="12" rx="2"/><path d="M6 10v4M10 10v4M14 10v4M18 10v4"/></svg></span>
+            </div>
+            <div class="kpi-val" id="kpi-ram">—</div>
+          </div>
+          <div class="meter" role="progressbar" id="meter-ram" aria-label="RAM usage" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><div class="meter-fill" id="fill-ram"></div></div>
         </article>
+
         <article class="card kpi-card">
-          <div class="kpi-label">Temperature</div><div class="kpi-val" id="kpi-temp">—</div>
-          <div class="kpi-sub">Most recent reading (°C)</div>
+          <div>
+            <div class="kpi-top">
+              <div class="kpi-label">Temperature</div>
+              <span class="kpi-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M14 14.76V3.5a2.5 2.5 0 0 0-5 0v11.26a4.5 4.5 0 1 0 5 0z"/></svg></span>
+            </div>
+            <div class="kpi-val" id="kpi-temp">—</div>
+            <div class="kpi-sub" id="kpi-temp-sub">Most recent reading (°C)</div>
+          </div>
+          <div class="meter" role="progressbar" id="meter-temp" aria-label="Temperature level" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><div class="meter-fill" id="fill-temp"></div></div>
         </article>
+
         <article class="card kpi-card">
-          <div class="kpi-label">Today</div><div class="kpi-val" id="kpi-today">— GB</div>
-          <div class="kpi-sub" id="kpi-today-sub">Awaiting data</div>
+          <div>
+            <div class="kpi-top">
+              <div class="kpi-label">Today</div>
+              <span class="kpi-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 20V10M18 20V4M6 20v-4"/></svg></span>
+            </div>
+            <div class="kpi-val" id="kpi-today">— GB</div>
+            <div class="kpi-sub" id="kpi-today-sub">Awaiting data</div>
+          </div>
         </article>
+
         <article class="card kpi-card">
-          <div class="kpi-label">This month</div><div class="kpi-val" id="kpi-month">— GB</div>
-          <div class="kpi-sub" id="kpi-month-sub">Awaiting data</div>
-          <div class="kpi-sub" id="kpi-month-forecast"></div>
+          <div>
+            <div class="kpi-top">
+              <div class="kpi-label">This month</div>
+              <span class="kpi-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/></svg></span>
+            </div>
+            <div class="kpi-val" id="kpi-month">— GB</div>
+            <div class="kpi-sub" id="kpi-month-sub">Awaiting data</div>
+            <div class="kpi-sub" id="kpi-month-forecast"></div>
+          </div>
         </article>
       </section>
+
       <section class="card device-card" aria-label="Connected devices by connection type">
         <div class="device-layout">
-          <div><div class="device-total" id="clients-total">—</div><div class="kpi-sub">Connected devices</div></div>
+          <div>
+            <div class="device-total" id="clients-total">—</div>
+            <div class="kpi-sub">Connected devices</div>
+          </div>
           <div class="device-main">
             <div class="device-bar" id="device-bar" role="img" aria-label="Connection distribution unavailable"></div>
             <ul class="device-legend" id="device-legend"><li>Waiting for connection data</li></ul>
@@ -202,15 +778,28 @@
           </div>
         </div>
       </section>
+
       <div id="system-alert" class="warning-line" role="status" aria-live="polite"></div>
-      <details class="details-panel traffic-details" id="traffic-details">
-        <summary>Traffic details <span class="kpi-sub">Daily / Monthly charts &amp; summary table</span></summary>
+
+      <details class="traffic-details" id="traffic-details" open>
+        <summary>
+          <span class="summary-left">
+            <span>Traffic details</span>
+            <span class="kpi-sub">Daily / Monthly charts &amp; summary table</span>
+          </span>
+        </summary>
         <div class="traffic-detail-content">
           <section class="grid-2" aria-label="Traffic charts">
             <article class="card chart-panel">
-              <div class="card-hd"><h3 id="daily-chart-title">Daily traffic</h3><label for="traffic-month">Month <select id="traffic-month" aria-label="Select traffic month"></select></label></div>
+              <div class="card-hd">
+                <h3 id="daily-chart-title">Daily traffic</h3>
+                <label class="month-label" for="traffic-month">Month <select id="traffic-month" aria-label="Select traffic month"></select></label>
+              </div>
               <div class="kpi-sub" id="traffic-coverage"></div>
-              <div class="chart-box"><canvas id="chart-daily" role="img" aria-label="Daily download and upload in GB, with missing dates shown as gaps."></canvas><div class="chart-empty" id="traffic-empty" hidden>No traffic data for this month</div></div>
+              <div class="chart-box">
+                <canvas id="chart-daily" role="img" aria-label="Daily download and upload in GB, with missing dates shown as gaps."></canvas>
+                <div class="chart-empty" id="traffic-empty" hidden>No traffic data for this month</div>
+              </div>
             </article>
             <article class="card chart-panel">
               <div class="card-hd"><h3>Monthly summary</h3></div>
@@ -219,16 +808,51 @@
             </article>
           </section>
           <div class="table-region" role="region" aria-label="Monthly traffic data" tabindex="0">
-            <table><thead><tr><th scope="col">Month</th><th scope="col">Download (GB)</th><th scope="col">Upload (GB)</th><th scope="col">Total (GB)</th></tr></thead>
-              <tbody id="tbl-monthly"><tr><td colspan="4">No data yet</td></tr></tbody></table>
+            <table>
+              <thead>
+                <tr>
+                  <th scope="col">Month</th>
+                  <th scope="col">Download (GB)</th>
+                  <th scope="col">Upload (GB)</th>
+                  <th scope="col">Total (GB)</th>
+                </tr>
+              </thead>
+              <tbody id="tbl-monthly"><tr><td colspan="4">No data yet</td></tr></tbody>
+            </table>
           </div>
         </div>
       </details>
+
       <p class="footnote">* Estimated or needs review · Reporting status uses the latest sample (within 45 minutes), not a direct internet reachability check. Missing traffic samples are not treated as zero.</p>
     </main>
   </div>
+
   <script>
     var DATA = <?!= initialData ?>;
+
+    var THEME_KEY = 'cr8806_dashboard_theme';
+    var onThemeChange = null;
+
+    function getPreferredTheme() {
+      var saved = localStorage.getItem(THEME_KEY);
+      if (saved === 'dark' || saved === 'light') return saved;
+      return window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+    }
+
+    function applyTheme(theme) {
+      document.documentElement.dataset.theme = theme;
+      localStorage.setItem(THEME_KEY, theme);
+      document.getElementById('theme-toggle').textContent = theme === 'dark' ? '☀️ Light' : '🌙 Dark';
+      if (typeof onThemeChange === 'function') onThemeChange();
+    }
+
+    document.getElementById('theme-toggle').addEventListener('click', function() {
+      applyTheme(document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark');
+    });
+
+    function cssVar(name) {
+      return getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+    }
 
     function fmtUptime(s) {
       s = Number(s) || 0;
@@ -237,6 +861,11 @@
     }
 
     function renderTrafficChart(id, labels, entries, daily) {
+      var textColor = cssVar('--chart-text');
+      var gridColor = cssVar('--chart-grid');
+      var downColor = '#3b82f6';
+      var upColor = '#10b981';
+
       function dataset(label, key, color) {
         return {
           label: label,
@@ -252,18 +881,19 @@
         data: {
           labels: labels,
           datasets: [
-            dataset('Download (GB)', 'rx_gb', '#3b82f6'),
-            dataset('Upload (GB)', 'tx_gb', '#10b981')
+            dataset('Download (GB)', 'rx_gb', downColor),
+            dataset('Upload (GB)', 'tx_gb', upColor)
           ]
         },
         options: {
           responsive: true,
+          maintainAspectRatio: false,
           interaction: { mode: 'index', intersect: daily ? true : false },
           scales: {
             x: {
               stacked: true,
               ticks: {
-                color: '#cbd5e1',
+                color: textColor,
                 autoSkip: !daily,
                 maxTicksLimit: 7,
                 maxRotation: 0,
@@ -271,7 +901,6 @@
                 font: { size: daily ? 11 : 12 },
                 callback: function(value, index) {
                   if (!daily) return this.getLabelForValue(value);
-                  var entry = entries[index];
                   var day = index + 1;
                   return [1, 7, 14, 21, 28].indexOf(day) >= 0 ||
                     index === entries.length - 1 ? String(day) : '';
@@ -279,18 +908,23 @@
               },
               grid: { display: false }
             },
-            y: { stacked: true, beginAtZero: true, grace: daily ? '16%' : '0%',
-              ticks: { color: '#cbd5e1', maxTicksLimit: 6 },
-              grid: { color: 'rgba(148, 163, 184, 0.12)' },
-              border: { display: false } }
+            y: {
+              stacked: true,
+              beginAtZero: true,
+              grace: daily ? '16%' : '0%',
+              ticks: { color: textColor, maxTicksLimit: 6 },
+              grid: { color: gridColor },
+              border: { display: false }
+            }
           },
           plugins: {
-            legend: { position: 'top', align: 'start',
-              labels: { color: '#cbd5e1', boxWidth: 10, boxHeight: 10, padding: 12 } },
+            legend: {
+              position: 'top',
+              align: 'start',
+              labels: { color: textColor, boxWidth: 10, boxHeight: 10, padding: 12 }
+            },
             tooltip: {
-              filter: function(item) {
-                return !daily || !!entries[item.dataIndex];
-              },
+              filter: function(item) { return !daily || !!entries[item.dataIndex]; },
               callbacks: {
                 title: function(items) {
                   if (!daily || !items.length) return items.length ? items[0].label : '';
@@ -317,7 +951,7 @@
             ctx.save();
             ctx.textAlign = 'center';
             ctx.textBaseline = 'bottom';
-            ctx.fillStyle = '#e2e8f0';
+            ctx.fillStyle = textColor;
             ctx.font = '600 11px system-ui,sans-serif';
             entries.forEach(function(entry, i) {
               if (!entry || !down[i] || !up[i]) return;
@@ -358,7 +992,7 @@
         root.textContent = 'No monthly data yet';
         return;
       }
-      var recent = monthly.slice().sort(function(a,b) {
+      var recent = monthly.slice().sort(function(a, b) {
         return b.month.localeCompare(a.month);
       }).slice(0, 3);
       var max = Math.max.apply(null, recent.map(function(m) {
@@ -405,12 +1039,14 @@
       return { average: average, projected: average * days, count: complete.length };
     }
 
-    function updatePercent(id, value) {
+    function updatePercent(id, value, baseColor) {
       var number = Number(value), valid = value !== null && value !== '' && Number.isFinite(number) && number >= 0;
       document.getElementById('kpi-' + id).textContent = valid ? number.toFixed(0) + '%' : '—';
       var meter = document.getElementById('meter-' + id);
+      var fill = document.getElementById('fill-' + id);
       var pct = valid ? Math.min(100, number) : 0;
-      document.getElementById('fill-' + id).style.width = pct + '%';
+      fill.style.width = pct + '%';
+      fill.style.background = pct >= 90 ? 'var(--red)' : pct >= 75 ? 'var(--amber)' : baseColor;
       meter.setAttribute('aria-valuenow', valid ? String(pct) : '0');
       meter.setAttribute('aria-valuetext', valid ? number.toFixed(0) + ' percent' : 'No data');
     }
@@ -448,10 +1084,10 @@
       var missing = knownTotal !== null ? Math.max(0, knownTotal - measured) : 0;
       var exceeds = knownTotal !== null && measured > knownTotal;
       var types = ['Wi-Fi 2.4 GHz', 'Wi-Fi 5 GHz', 'Wired (LAN)', 'Unknown'];
-      var colors = ['#38bdf8', '#a78bfa', '#34d399', '#fbbf24'];
+      var colors = ['#38bdf8', '#8b5cf6', '#10b981', '#f59e0b'];
       if (missing > 0) {
         types.push('Unclassified');
-        colors.push('#8293ac');
+        colors.push('#94a3b8');
         counts.push(missing);
       }
       var denominator = exceeds || knownTotal === null ? measured : knownTotal;
@@ -493,10 +1129,10 @@
 
     function showSystemWarnings(data) {
       var events = [], rows = (data.rawTrend || []).filter(function(x) { return !x.compacted; })
-        .slice().sort(function(a,b) { return a.ts - b.ts; });
+        .slice().sort(function(a, b) { return a.ts - b.ts; });
       var reboots = 0, gaps = 0;
       for (var j = 1; j < rows.length; j++) {
-        var prev = rows[j-1], cur = rows[j];
+        var prev = rows[j - 1], cur = rows[j];
         if ((cur.boot_id && prev.boot_id && cur.boot_id !== prev.boot_id) ||
             (Number.isFinite(cur.uptime) && Number.isFinite(prev.uptime) && cur.uptime < prev.uptime)) reboots++;
         if (cur.ts - prev.ts > 900) gaps++;
@@ -506,25 +1142,37 @@
       var unverified = Number(data.unverifiedCount) || 0;
       if (unverified) events.push(unverified + ' unverified sample' + (unverified === 1 ? '' : 's'));
       var alert = document.getElementById('system-alert');
-      alert.textContent = events.length ? 'Attention · ' + events.join(' · ') : '';
+      alert.textContent = events.length ? '⚠ Attention · ' + events.join(' · ') : '';
       alert.className = events.length ? 'warning-line active' : 'warning-line';
     }
+
+    applyTheme(getPreferredTheme());
 
     (function render() {
       var l = DATA.latest;
       var badge = document.getElementById('status-badge');
+      var statusText = document.getElementById('status-text');
       if (l) {
-        badge.textContent = (l.online ? 'ONLINE' : 'OFFLINE') + ' · Last seen ' + l.age_min + 'm ago (' + l.iso + ')';
+        statusText.textContent = (l.online ? 'ONLINE' : 'OFFLINE') + ' · Last seen ' + l.age_min + 'm ago (' + l.iso + ')';
         badge.className = 'badge ' + (l.online ? 'on' : 'off');
-        updatePercent('cpu', l.cpu);
-        updatePercent('ram', l.ram_pct);
+        updatePercent('cpu', l.cpu, 'var(--blue)');
+        updatePercent('ram', l.ram_pct, 'var(--violet)');
         var temp = Number(l.temp_c);
-        document.getElementById('kpi-temp').textContent = l.temp_c !== '' && l.temp_c != null && Number.isFinite(temp) ? temp.toFixed(1) + '°C' : '—';
+        var hasTemp = l.temp_c !== '' && l.temp_c != null && Number.isFinite(temp);
+        document.getElementById('kpi-temp').textContent = hasTemp ? temp.toFixed(1) + '°C' : '—';
+        if (hasTemp) {
+          var tPct = Math.min(100, Math.max(0, (temp / 90) * 100));
+          var tFill = document.getElementById('fill-temp');
+          tFill.style.width = tPct + '%';
+          tFill.style.background = temp >= 75 ? 'var(--red)' : temp >= 60 ? 'var(--amber)' : 'var(--orange)';
+          document.getElementById('meter-temp').setAttribute('aria-valuenow', String(Math.round(tPct)));
+          document.getElementById('kpi-temp-sub').textContent = temp >= 75 ? 'High temperature' : temp >= 60 ? 'Warm' : 'Normal operating range';
+        }
         document.getElementById('kpi-uptime').textContent = fmtUptime(l.uptime);
         document.getElementById('kpi-ping').textContent = typeof l.ping_ms === 'number' && Number.isFinite(l.ping_ms) ? l.ping_ms + ' ms' : 'Unavailable';
         renderClientDistribution(l);
       } else {
-        badge.textContent = 'WAITING FOR FIRST SYNC';
+        statusText.textContent = 'WAITING FOR FIRST SYNC';
         badge.className = 'badge warn';
       }
 
@@ -568,10 +1216,6 @@
 
       renderMonthlySummary(mList, month);
       var dList = DATA.dailyList || [];
-      var approxDays = [];
-      for (var dIdx = 0; dIdx < dList.length; dIdx++) {
-        if (dList[dIdx].approximate || dList[dIdx].needs_review) approxDays.push(dList[dIdx].date);
-      }
       var curD = dList.find(function(entry) { return entry.date === today; });
       if (curD) {
         document.getElementById('kpi-today').textContent = curD.total_gb.toFixed(2) + ' GB' + (curD.approximate ? ' *' : '');
@@ -583,6 +1227,7 @@
         document.getElementById('kpi-month-forecast').textContent = forecast.average.toFixed(2) +
           ' GB/day · Projected: ' + forecast.projected.toFixed(2) + ' GB (' + forecast.count + ' past days)';
       }
+
       var monthPicker = document.getElementById('traffic-month');
       var months = Object.create(null);
       months[month] = true;
@@ -594,6 +1239,7 @@
         monthPicker.appendChild(opt);
       });
       monthPicker.value = month;
+
       var days = trafficDaysByMonth(today, dList, month);
       function updateCoverage() {
         document.getElementById('daily-chart-title').textContent = 'Daily traffic · ' + monthPicker.value;
@@ -602,8 +1248,18 @@
       }
       updateCoverage();
       showSystemWarnings(DATA);
+
       var trafficPanel = document.getElementById('traffic-details');
       var chartsReady = false, dailyChart = null;
+
+      function drawDailyChart() {
+        if (dailyChart) { dailyChart.destroy(); dailyChart = null; }
+        var hasData = days.entries.some(Boolean);
+        document.getElementById('chart-daily').style.display = hasData ? '' : 'none';
+        document.getElementById('traffic-empty').hidden = hasData;
+        if (hasData) dailyChart = renderTrafficChart('chart-daily', days.labels, days.entries, true);
+      }
+
       function showTrafficCharts() {
         if (!trafficPanel.open || chartsReady) return;
         if (typeof Chart === 'undefined') {
@@ -614,27 +1270,25 @@
           chartsReady = true;
           return;
         }
-        // Defer until the details element has become visible and acquired width.
         requestAnimationFrame(function() {
           if (!trafficPanel.open || chartsReady) return;
-          var hasData = days.entries.some(Boolean);
-          document.getElementById('chart-daily').style.display = hasData ? '' : 'none';
-          document.getElementById('traffic-empty').hidden = hasData;
-          if (hasData) dailyChart = renderTrafficChart('chart-daily', days.labels, days.entries, true);
+          drawDailyChart();
           chartsReady = true;
         });
       }
+
+      onThemeChange = function() {
+        if (chartsReady && trafficPanel.open && typeof Chart !== 'undefined') {
+          drawDailyChart();
+        }
+      };
+
       monthPicker.addEventListener('change', function() {
         days = trafficDaysByMonth(today, dList, monthPicker.value);
         updateCoverage();
-        if (chartsReady) {
-          if (dailyChart) { dailyChart.destroy(); dailyChart = null; }
-          var hasData = days.entries.some(Boolean);
-          document.getElementById('chart-daily').style.display = hasData ? '' : 'none';
-          document.getElementById('traffic-empty').hidden = hasData;
-          if (hasData) dailyChart = renderTrafficChart('chart-daily', days.labels, days.entries, true);
-        }
+        if (chartsReady) drawDailyChart();
       });
+
       trafficPanel.addEventListener('toggle', showTrafficCharts);
       showTrafficCharts();
     })();
