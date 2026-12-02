@@ -13,11 +13,13 @@ init=/etc/init.d/tx3-dns
 [ -z "$(uci changes dhcp)" ]
 [ "$(uci get "$key")" = /tmp/resolv.conf.auto ]
 [ -s /tmp/resolv.conf.auto ]
-for c in uci flock timeout nslookup mktemp cmp procd; do command -v "$c" >/dev/null; done
+for c in uci flock timeout nc hexdump awk mktemp cmp procd nslookup; do command -v "$c" >/dev/null; done
 dnsmasq --version | grep -q 'version 2.80'
 cfg=/var/etc/dnsmasq.conf.cfg01411c
 grep -qx 'resolv-file=/tmp/resolv.conf.auto' "$cfg"
-! grep -qxE 'no-poll|no-resolv' "$cfg"
+if grep -qxE 'no-poll|no-resolv' "$cfg"; then exit 1; fi
+[ "$(sed -n 's/^START=//p' /etc/init.d/dnsmasq)" = 19 ]
+[ "$(printf '\\022\\064' | hexdump -v -e '1/1 "%u "')" = "18 52 " ]
 exec 9>/tmp/tx3-dns-install.lock
 flock -n 9
 created=0
@@ -51,15 +53,16 @@ cp tx3-dns "$init"
 chmod 755 "$init"
 # Test fallback and primary reachability before any dnsmasq changes.
 sh "$base/apply.sh" fallback
-sh "$base/probe.sh" 94.140.14.14 || sh "$base/probe.sh" 94.140.15.15
-sh "$base/probe.sh" 192.168.31.11
+timeout -t 2 nslookup example.com 94.140.14.14 >/dev/null
+timeout -t 2 nslookup example.com 94.140.15.15 >/dev/null
+sh "$base/probe.sh"
 # Boot order is an explicit UAT gate. Initial resolver must exist before dnsmasq starts.
-"$init" enable
 changed=1
+"$init" enable
 uci set "$key=/tmp/tx3-dns/resolv.conf"
 uci commit dhcp
 /etc/init.d/dnsmasq restart
 grep -qx 'resolv-file=/tmp/tx3-dns/resolv.conf' "$cfg"
 "$init" start
-timeout 4 nslookup example.com 192.168.31.1
+timeout -t 4 nslookup example.com 192.168.31.1
 echo 'Candidate activated. Complete UAT including cold reboot; rollback if any gate fails.'
