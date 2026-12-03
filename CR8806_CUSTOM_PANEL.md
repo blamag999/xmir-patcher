@@ -57,6 +57,7 @@
 1. **System, Services & Hoàn tác (`custom_ctl.sh`, `custom.lua`, `custom.htm`):**
    - Giám sát CPU, RAM (256 MB + Drop Cache), nhiệt độ SoC, Uptime, Qualcomm NSS/ECM.
    - **Apply Recommended Optimization** tắt 5 nhóm (3 agent TQ `CuInformLoad`/`wolink`/`elink` + ẩn hook WAN `wolink`, OTA, Plugin Center, Game Accel, Telemetry DNS) nhưng **giữ nguyên Xiaomi Home** (`messagingagent.sh`, `xq_info_sync_mqtt`, `api/broker/app.miwifi.com`). Nhóm tùy chọn gồm Telnet, PPPoE Relay, Smart Scene, MIoT Wi-Fi, UPnP, IGMP Proxy, LED, SSH.
+   - Hiển thị chi tiết trạng thái dịch vụ (`service_details`: tách riêng cấu hình khởi động `boot`, tiến trình `proc`, địa chỉ/cổng `bind` và lịch `cron`), cùng bản vá `global: false` cho AJAX để tránh xung đột với `g.js.htm` mặc định.
    - Tự sao lưu cấu hình dịch vụ gốc vào `/data/xmir_custom/service-backup` trước lần sửa đầu tiên để **Restore Service Settings** hoàn tác chính xác.
 2. **DNS, Watchdog, Diagnostics & Backup (`custom_ctl.sh`, `custom.lua`):**
    - **Quick DNS:** `ISP Default`, `AdGuard (94.140.14.14)`, `Cloudflare`, `Google`, `Quad9`; tự dọn `/tmp/dnsmasq.d/xmir_dns.conf` và hoàn tác nếu `dnsmasq restart` lỗi.

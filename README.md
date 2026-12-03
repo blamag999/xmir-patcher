@@ -19,6 +19,12 @@ Firmware patcher for Xiaomi routers
 * Install python 3.8+ and openssl
 * Run `run.sh`
 
+## Documentation
+
+* [CR8806 Custom Panel & Google Sheets Dashboard](CR8806_CUSTOM_PANEL.md)
+* [TX3 AdGuard DNS Failover Extension](extensions/tx3-dns-failover/README.md)
+
 ## Donations
 
 [![Donations Page](https://github.com/andry81-cache/gh-content-static-cache/raw/master/common/badges/donate/donate.svg)](https://github.com/remittor/donate)
+
