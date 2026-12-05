@@ -33,10 +33,14 @@ local function fixture(hosts)
 		if text then return { read = function() return text end, close = function() end } end
 	end
 	local cursor = {}
+	function cursor:load()
+		return not f.load_fails
+	end
 	function cursor:foreach(_, kind, visit)
-		if not kind then
-			visit({ [".type"] = "dnsmasq" })
+		if not kind then return false end
+		if kind == "host" then
 			for _, host in ipairs(f.draft) do visit(host) end
+			return #f.draft > 0
 		elseif kind == "dnsmasq" then visit({ leasefile = leasefile })
 		elseif kind == "dhcp" then visit({ interface = "lan", start = "5", leasetime = "12h" }) end
 		return true
@@ -156,6 +160,13 @@ f.pending, f.busy = false, true
 expect("busy", f:write(a, "10.1.4.20", ""))
 f = fixture({ host({ a, b }, "10.1.4.20") })
 expect("complex", f:write(a, "10.1.4.21", "10.1.4.20"))
+f = fixture()
+local empty_devices = { [a] = { ip = "10.1.4.20" } }
+assert(dhcp.annotate(f.ctx.cursor(), normalize, empty_devices))
+assert(empty_devices[a].reservation_available)
+f.load_fails = true
+assert(not dhcp.annotate(f.ctx.cursor(), normalize, {}))
+expect("unavailable", f:write(a, "10.1.4.20", ""))
 f = fixture()
 f.fail_reload = 1
 expect("rolled_back", f:write(a, "10.1.4.20", ""))

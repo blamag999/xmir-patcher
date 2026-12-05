@@ -39,9 +39,11 @@ local function disabled(value)
 end
 
 local function reservations(cursor, normalize, package)
+	package = package or "dhcp"
+	-- Xiaomi UCI can return false for an untyped iterator or an empty match.
+	if not cursor:load(package) then return nil end
 	local hosts, by_mac = {}, {}
-	local loaded = cursor:foreach(package or "dhcp", nil, function(section)
-		if section[".type"] ~= "host" then return end
+	cursor:foreach(package, "host", function(section)
 		local entry = { section = section, macs = {}, ip = ipv4(section.ip), enabled = not disabled(section.enable) }
 		local tokens = 0
 		for word in option_words(section.mac):gmatch("%S+") do
@@ -63,7 +65,7 @@ local function reservations(cursor, normalize, package)
 		end
 		hosts[#hosts + 1] = entry
 	end)
-	if loaded then return hosts, by_mac end
+	return hosts, by_mac
 end
 
 local function lease_path(cursor, package)
