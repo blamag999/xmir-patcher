@@ -309,13 +309,17 @@ local function transaction(ctx, work, mac, requested, expected, removing)
 	-- Stage separately from other UCI clients and replace the file atomically on its own filesystem.
 	local replacement = work .. "/replacement"
 	local function replace(source, expected_file)
-		if not command(sys, "cp -p " .. original .. " " .. replacement .. " && cat " .. source .. " >" .. replacement) then
-			return false
-		end
+		local contents = read(source)
+		if not contents or #contents == 0 then return false end
+		if not command(sys, "cp -p " .. source .. " " .. replacement)
+			or read(replacement) ~= contents then return false end
 		if not clean_uci(sys) or not command(sys, "cmp -s " .. expected_file .. " " .. CONFIG) then return nil end
-		return command(sys, "mv -f " .. replacement .. " " .. CONFIG)
+		if not command(sys, "mv -f " .. replacement .. " " .. CONFIG) then return false end
+		if read(CONFIG) ~= contents then return false, true end
+		return true
 	end
-	local installed = replace(staged, original)
+	local installed, verify_failed = replace(staged, original)
+	if verify_failed then return fail("rollback_failed") end
 	if installed == nil then return fail("pending") end
 	if not installed then return fail("save") end
 	local function verify(text)

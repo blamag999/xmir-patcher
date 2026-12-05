@@ -80,8 +80,8 @@ local function fixture(hosts)
 		cmd = assert(cmd:match("^(.*) >/dev/null 2>&1$"))
 		if cmd:find("cp -p " .. config, 1, true) == 1 then
 			f.files[original], f.files[staged] = f.files[config], f.files[config]
-		elseif cmd:find("cp -p " .. original, 1, true) == 1 then
-			f.files[replacement] = f.files[assert(cmd:match(" && cat (%S+) >"))]
+		elseif cmd:match("^cp %-p %S+ %S+$") then
+			f.files[replacement] = f.truncate_copy and "" or f.files[assert(cmd:match("^cp %-p (%S+) "))]
 		elseif cmd:find("cmp -s ", 1, true) == 1 then
 			return f.files[cmd:match("^cmp %-s (%S+) ")] == f.files[config] and 0 or 1
 		elseif cmd:find("mv -f ", 1, true) == 1 then
@@ -167,6 +167,10 @@ assert(empty_devices[a].reservation_available)
 f.load_fails = true
 assert(not dhcp.annotate(f.ctx.cursor(), normalize, {}))
 expect("unavailable", f:write(a, "10.1.4.20", ""))
+f = fixture()
+f.truncate_copy = true
+expect("save", f:write(a, "10.1.4.20", ""))
+assert(f.files[config] == "stock" and f.reloads == 0)
 f = fixture()
 f.fail_reload = 1
 expect("rolled_back", f:write(a, "10.1.4.20", ""))
