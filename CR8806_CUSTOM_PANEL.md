@@ -101,6 +101,21 @@ Panel ghép theo MAC và dùng `config host` trong `/etc/config/dhcp`. Các mụ
 - Giao dịch khóa các request của panel, kiểm tra UCI chưa commit và so sánh bản cấu hình hiện hành trước khi thay tệp nguyên tử. Các trình ghi ngoài panel có thể không cùng khóa. Khi phát hiện xung đột trong rollback, panel giữ `/etc/.xmir-dhcp.*/original` để kiểm tra qua SSH.
 - Không sửa tham số DNS trong UCI. Reload dnsmasq theo ROM vẫn làm mới tiến trình, vì vậy cần xác nhận thời gian gián đoạn và trạng thái AdGuard Home/DNS Failover trong cấu hình thực tế.
 
+### Cập nhật từ Windows qua SSH
+
+Dùng [Update-CR8806-Dhcp.ps1](scripts/Update-CR8806-Dhcp.ps1) khi router đã cài và mở được Custom Panel. Lưu tệp vào Downloads, mở **PowerShell trên máy tính** và chạy nguyên lệnh dưới đây. Thay địa chỉ IP nếu router dùng IP khác.
+
+```powershell
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$env:USERPROFILE\Downloads\Update-CR8806-Dhcp.ps1" -RouterIp 192.168.31.1
+```
+
+- Dấu nhắc `PS C:\...>` là PowerShell. Dấu nhắc `root@XiaoQiang:~#` là shell trên router. Dấu nhắc `>>>` là Python. Gõ `exit` ở shell router hoặc `exit()` ở Python để trở lại PowerShell nếu đã mở các phiên này từ PowerShell. Cú pháp `<<'PY'` thuộc Bash.
+- Máy tính cần Python 3 qua `py -3`, Windows OpenSSH Client qua `ssh.exe` và kết nối đến GitHub. Script tải theo SHA commit cố định và kiểm tra SHA-256 trên máy tính trước khi truyền qua SSH. Router dùng `tar` để nhận tệp.
+- CR8806 có thể chỉ cung cấp khóa máy chủ `ssh-rsa`. Script bật `HostKeyAlgorithms=+ssh-rsa` cho riêng lần kết nối. Nếu được hỏi xác nhận khóa máy chủ, đối chiếu fingerprint router đã xác minh. Giữ nguyên kiểm tra khóa máy chủ và không xóa known_hosts để bỏ qua cảnh báo khóa thay đổi.
+- Ba dòng `OK` chỉ xác nhận tệp tải về. Chờ dòng `Da cap nhat Custom Panel.` rồi tải lại trang quản trị và mở **Advanced → Thiết bị trong mạng**. Script in đường dẫn bản sao lưu dưới `/data/cr8806-panel-backup.*`.
+- Nếu panel báo “Không đọc được IP cố định DHCP” trong khi `uci show dhcp` thành công, kiểm tra phiên bản module. Commit `6cef96757fea08633542ecda2bb66adbed7110c8` tải gói UCI trước và dùng bộ lọc `host`. Danh sách hợp lệ có thể rỗng.
+- Khi bàn giao lệnh, ghi rõ shell, nơi chạy, điều kiện tiên quyết, SHA commit, dấu hiệu thành công và phần đã kiểm thử. Với máy Windows, cung cấp một tệp PowerShell hoặc một khối PowerShell hoàn chỉnh. Khi lỗi, giữ lại dòng lỗi đầu tiên và thông báo cuối cùng để phân biệt lỗi tải tệp, bắt tay SSH, xác thực và ghi tệp trên router.
+
 ### Kiểm tra bằng SSH trên CR8806
 
 Dùng thiết bị thử riêng. Trước khi cập nhật panel theo mục 1, mở SSH và tạo mốc so sánh có quyền root:
