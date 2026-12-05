@@ -86,3 +86,82 @@
 - [ ] **LAN Devices & Wi-Fi Advisor:** Kiểm tra thiết bị IP tĩnh, điện thoại dùng Private MAC, **Rename** / **Trust All Current** giữ qua reboot, Wake-on-LAN, và quét Wi-Fi không làm treo kết nối.
 - [ ] **Network Metrics & Google Sheets:** Đối chiếu `wan_speed` (100 Mbps / 1 Gbps / mất link), `ping_ms`, `clients_band` (có dây + 2.4/5 GHz); test nâng cấp bản sao Sheet v3 → v4, `Push Now` và `Dashboard.html`.
 - [ ] **Pause / Resume Internet:** Thử từ phiên quản trị IPv4 và IPv6; xác nhận nút Pause bị khóa với chính máy đang quản trị; Pause máy đích → xác nhận chặn WAN mới, giữ LAN, máy khác dùng mạng bình thường, quan sát tác động lên video đang chạy (NSS/ECM); thử `fw3 reload`, reboot, `Resume` (kể cả khi tắt IPv6 WAN) và gỡ panel.
+
+## 5. IP cố định DHCP
+
+Mở **Advanced → Thiết bị trong mạng → IP cố định** rồi mở dòng thiết bị. Nút 🔒 gợi ý IPv4 hiện tại, ✎ sửa IPv4 đã đặt, và × bỏ đặt chỗ sau khi xác nhận. Thiết bị đã đặt chỗ vẫn có mặt khi ngoại tuyến. IP thấy gần nhất có thể khác IP đã đặt khi thiết bị chưa gia hạn DHCP. Kết nối lại hoặc gia hạn DHCP ở thiết bị để nhận địa chỉ mới. IP tự cấu hình trên máy khác có thể chưa xuất hiện trong lease, neighbor hoặc ARP.
+
+Panel ghép theo MAC và dùng `config host` trong `/etc/config/dhcp`. Các mục dùng chung nhiều MAC, DUID, hostid hoặc tag được giữ để quản lý bằng công cụ đã tạo chúng. Với mục có thuộc tính bổ sung như leasetime, panel cho sửa riêng IPv4 nếu ánh xạ đơn giản và giữ chức năng xóa toàn bộ mục ở công cụ gốc. Cài lại hoặc gỡ panel giữ cấu hình DHCP. Mỗi thao tác thành công cần một lần ghi cấu hình bền vững. UCI có thể chuẩn hóa định dạng và bỏ chú thích khi ghi lại.
+
+### Bằng chứng từ ROM 6.2.33
+
+- SquashFS của ROM CR8806 đi kèm repository xác nhận OpenWrt 18.06-SNAPSHOT, ARM Cortex-A7, dnsmasq 2.80 và metadata Xiaomi ghi Linux 4.4.16. Đối chiếu kernel đang chạy bằng `uname -r` khi nghiệm thu.
+- `/etc/init.d/dnsmasq` đưa mục `host` vào `dhcp-host=`, đặt dấu `set:lan` trên dải IPv4 stock và tạo lại tệp cấu hình qua procd khi reload. Mặc định lease là `/tmp/dhcp.leases`; panel đọc vị trí từ UCI và xác nhận nó khớp cấu hình đang chạy trước khi ghi. Phạm vi ghi hiện tại yêu cầu một tiến trình dnsmasq đang phục vụ DHCP LAN. Các nguồn host riêng không đọc được hoặc dùng `dhcp-hostsfile` / `dhcp-hostsdir` làm thao tác ghi dừng an toàn.
+- Trang Xiaomi `dhcp_ip_mac.htm` gọi `macbind_info`, `mac_bind` và `mac_unbind`. Controller trong ROM là bytecode Xiaomi. Cần xác nhận qua GUI gốc và reboot xem các thao tác Xiaomi có chia sẻ hoặc ghi đè đặt chỗ UCI hay không.
+- Giao dịch khóa các request của panel, kiểm tra UCI chưa commit và so sánh bản cấu hình hiện hành trước khi thay tệp nguyên tử. Các trình ghi ngoài panel có thể không cùng khóa. Khi phát hiện xung đột trong rollback, panel giữ `/etc/.xmir-dhcp.*/original` để kiểm tra qua SSH.
+- Không sửa tham số DNS trong UCI. Reload dnsmasq theo ROM vẫn làm mới tiến trình, vì vậy cần xác nhận thời gian gián đoạn và trạng thái AdGuard Home/DNS Failover trong cấu hình thực tế.
+
+### Kiểm tra bằng SSH trên CR8806
+
+Dùng thiết bị thử riêng. Trước khi cập nhật panel theo mục 1, mở SSH và tạo mốc so sánh có quyền root:
+
+```sh
+umask 077
+check=/data/xmir-dhcp-uat
+mkdir -p "$check" || exit 1
+[ ! -e "$check/dhcp.before" ] || { echo "Already has a DHCP baseline: $check"; exit 1; }
+[ -z "$(uci changes dhcp)" ] || { echo 'Resolve pending DHCP changes first'; exit 1; }
+cp -p /etc/config/dhcp "$check/dhcp.before" || exit 1
+uci export dhcp > "$check/uci.before"
+find /etc/config -type f ! -name dhcp -exec sha256sum {} \; | sort > "$check/config.before"
+uname -r
+uci -c /usr/share/xiaoqiang get xiaoqiang_version.version.ROM
+ubus call network.interface.lan status
+mount | grep -E 'overlay|/usr/lib/lua/luci'
+pidof dnsmasq
+ps w | grep -E '[d]nsmasq|[A]dGuardHome|[t]x3-dns'
+[ ! -x /etc/init.d/tx3-dns ] || /etc/init.d/tx3-dns status
+nslookup example.org
+```
+
+Cài nhánh thử qua mục 1. Mở panel và lần lượt đặt IP hiện tại, thay bằng IP LAN trống, gia hạn ở máy thử, ngắt kết nối và kiểm tra mục ngoại tuyến. Đặt và bỏ một mục qua giao diện Xiaomi gốc để đối chiếu hai giao diện. Kiểm tra client DHCP động, website qua AdGuard Home và chuyển trạng thái DNS Failover theo quy trình extension. Chụp số liệu trước/sau và kiểm tra thêm trên màn hình hẹp. Sau mỗi mốc, chạy khối sau. Giữ một mục thử qua reboot, cập nhật panel, gỡ panel và reboot lại, rồi chạy lại khối lệnh.
+
+```sh
+check=/data/xmir-dhcp-uat
+uci changes dhcp
+uci show dhcp | grep -E '=host$|\.(mac|ip|leasefile|resolvfile)='
+ip -4 neigh show
+cat /proc/net/arp
+for pid in $(pidof dnsmasq); do
+    tr '\000' '\n' < "/proc/$pid/cmdline"
+done
+for generated in /var/etc/dnsmasq.conf.*; do
+    [ -f "$generated" ] || continue
+    /usr/sbin/dnsmasq --test -C "$generated" || break
+    grep -E '^(dhcp-host|dhcp-range|dhcp-leasefile|resolv-file)=' "$generated"
+    leasefile=$(sed -n 's/^dhcp-leasefile=//p' "$generated" | head -n 1)
+    [ -z "$leasefile" ] || cat "$leasefile"
+done
+uci export dhcp > "$check/uci.after"
+diff -u "$check/uci.before" "$check/uci.after"
+find /etc/config -type f ! -name dhcp -exec sha256sum {} \; | sort > "$check/config.after"
+diff -u "$check/config.before" "$check/config.after"
+ps w | grep -E '[d]nsmasq|[A]dGuardHome|[t]x3-dns'
+[ ! -x /etc/init.d/tx3-dns ] || /etc/init.d/tx3-dns status
+nslookup example.org
+```
+
+Để hoàn tác bản panel, gỡ bản thử và cài từ commit baseline theo mục 1. Để bỏ mục thử DHCP, dùng nút × trước khi gỡ panel. Nếu cần phục hồi toàn bộ cấu hình DHCP đã sao lưu, so sánh trước để giữ các thay đổi hợp lệ phát sinh sau lúc lấy mốc, rồi dùng khối dưới đây trong phiên quản trị có đường SSH dự phòng. Khi panel báo khôi phục thất bại, kiểm tra thêm `/etc/.xmir-dhcp.*/original` và chỉ dọn thư mục giao dịch sau khi đã xác nhận cấu hình và dịch vụ.
+
+```sh
+check=/data/xmir-dhcp-uat
+diff -u "$check/dhcp.before" /etc/config/dhcp
+# Chạy phần sau khi đã xác nhận muốn khôi phục toàn bộ tệp DHCP.
+[ -s "$check/dhcp.before" ] || exit 1
+[ -z "$(uci changes dhcp)" ] || exit 1
+tmp=$(mktemp /etc/.xmir-dhcp-restore.XXXXXX) || exit 1
+cp -p "$check/dhcp.before" "$tmp" && mv -f "$tmp" /etc/config/dhcp &&
+    /etc/init.d/dnsmasq reload && pidof dnsmasq && nslookup example.org
+```
+
+Kiểm thử phát triển từ gốc repository bằng `lua tests/dhcp-reservation.lua` hoặc `texlua tests/dhcp-reservation.lua`.

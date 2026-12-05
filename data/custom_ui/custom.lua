@@ -1,6 +1,7 @@
 module("luci.controller.web.custom", package.seeall)
 
 local CTL_SH = "/etc/crontabs/patches/custom_ui/custom_ctl.sh"
+local DHCP_PATH = "/etc/crontabs/patches/custom_ui/dhcp_reservation.lua"
 local TRAFFIC_SH = "/etc/crontabs/patches/custom_ui/traffic_stat.sh"
 
 function index()
@@ -155,6 +156,16 @@ local function monotonic_seconds()
 	return tonumber(line:match("^%S+"))
 end
 
+local dhcp, dhcp_loaded
+local function dhcp_module()
+	if not dhcp_loaded then
+		local chunk = loadfile(DHCP_PATH)
+		dhcp = chunk and chunk()
+		dhcp_loaded = true
+	end
+	return dhcp
+end
+
 local function lan_devices(sys, fs)
 	local devices = {}
 	local function lookup(mac)
@@ -164,15 +175,17 @@ local function lan_devices(sys, fs)
 		return devices[mac]
 	end
 
-	read_lines("/tmp/dhcp.leases", function(line)
-		local expires, mac, ip, host = line:match("^(%d+)%s+(%S+)%s+(%S+)%s+(%S+)")
-		if not expires then return end
-		local device = lookup(mac)
-		if device then
-			device.ip = ip
-			if host ~= "*" then device.hostname = host end
-		end
-	end)
+	local reservation = dhcp_module()
+	if reservation then
+		reservation.leases(require("uci").cursor(), function(mac, ip, host)
+			local device = lookup(mac)
+			if device then
+				device.ip = ip
+				device.lease_ip = ip
+				if host ~= "*" then device.hostname = host end
+			end
+		end)
+	end
 
 	local lan = lan_device_name(sys)
 	if not lan then return devices end
@@ -257,6 +270,8 @@ local function inventory(http, sys, fs)
 	local pause_pending = fs.stat("/tmp/xmir-device-pause.pending") or fs.stat("/tmp/xmir-device-pause.applying")
 	local pause_verified = not pause_pending and fs.stat("/tmp/xmir-device-pause.verified") ~= nil
 	local current, results, prefixes = lan_devices(sys, fs), {}, {}
+	local reservation = dhcp_module()
+	local dhcp_available = reservation and reservation.annotate(require("uci").cursor(), normalize_mac, current) or false
 	for mac in pairs(paused) do
 		if not current[mac] then current[mac] = { mac = mac, saved_only = true } end
 	end
@@ -265,6 +280,8 @@ local function inventory(http, sys, fs)
 		device.pause_pending = device.paused and pause_pending ~= nil
 		device.pause_verified = device.paused and pause_verified
 		device.can_pause = pause_available and admin ~= mac
+		device.leased = device.ip ~= nil and device.ip == device.lease_ip
+		device.lease_ip = nil
 		device.alias = aliases[mac]
 		device.trusted = trusted[mac] == true
 		device.active = device.active == true
@@ -277,7 +294,7 @@ local function inventory(http, sys, fs)
 		device.vendor = prefixes[device.mac:sub(1, 8):gsub(":", "-")] or nil
 	end
 	table.sort(results, function(a, b) return a.mac < b.mac end)
-	return { ok = true, devices = results, pause_available = pause_available, pause_status = pause_status }
+	return { ok = true, devices = results, dhcp_available = dhcp_available, pause_available = pause_available, pause_status = pause_status }
 end
 
 local function save_device_settings(path, records, aliases, fs)
@@ -737,6 +754,24 @@ function action_api()
 			result = update_device_settings(http, sys, fs, act)
 		else
 			result = { ok = false, err = "POST required" }
+		end
+		http.prepare_content("application/json")
+		http.write_json(result)
+		return
+	end
+
+	if act == "device_reserve" or act == "device_unreserve" then
+		local result
+		-- Inherit web/stok authentication. A cross-origin form cannot supply this header.
+		if http.getenv("REQUEST_METHOD") ~= "POST" or http.getenv("HTTP_X_REQUESTED_WITH") ~= "XMLHttpRequest" then
+			result = { ok = false, code = "request" }
+		else
+			local reservation = dhcp_module()
+			result = reservation and reservation.update({
+				sys = sys, normalize = normalize_mac, lan = lan_device_name(sys),
+				fs = require("nixio.fs"), nixio = require("nixio"), cursor = require("uci").cursor, decode = require("luci.json").decode
+			}, http.formvalue("mac"), http.formvalue("ip"), http.formvalue("expected"), act == "device_unreserve")
+				or { ok = false, code = "unavailable" }
 		end
 		http.prepare_content("application/json")
 		http.write_json(result)

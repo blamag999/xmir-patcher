@@ -71,7 +71,7 @@ if [ -d /tmp/custom_ui ]; then
 	mkdir -p "$DIR_PATCH/custom_ui"
 	mv -f /tmp/custom_ui/* "$DIR_PATCH/custom_ui/" 2>/dev/null
 	rm -rf /tmp/custom_ui
-	for req in custom_ctl.sh traffic_stat.sh pause_firewall.sh custom.htm custom.lua; do
+	for req in custom_ctl.sh traffic_stat.sh pause_firewall.sh custom.htm custom.lua dhcp_reservation.lua; do
 		if [ ! -f "$DIR_PATCH/custom_ui/$req" ]; then
 			echo "ERROR: Missing required custom_ui file: $req" >&2
 			exit 1
@@ -82,7 +82,8 @@ if [ -d /tmp/custom_ui ]; then
 		"$DIR_PATCH/custom_ui/custom_ctl.sh" \
 		"$DIR_PATCH/custom_ui/traffic_stat.sh" \
 		"$DIR_PATCH/custom_ui/pause_firewall.sh" || \
-	   ! chmod 0644 "$DIR_PATCH/custom_ui/custom.htm" "$DIR_PATCH/custom_ui/custom.lua"; then
+	   ! chmod 0644 "$DIR_PATCH/custom_ui/custom.htm" "$DIR_PATCH/custom_ui/custom.lua" \
+		"$DIR_PATCH/custom_ui/dhcp_reservation.lua"; then
 		echo "ERROR: Failed to set permissions on $DIR_PATCH/custom_ui" >&2
 		exit 1
 	fi
@@ -92,7 +93,7 @@ if [ -d /tmp/custom_ui ]; then
 			exit 1
 		fi
 	done
-	for req in custom.htm custom.lua; do
+	for req in custom.htm custom.lua dhcp_reservation.lua; do
 		if [ ! -r "$DIR_PATCH/custom_ui/$req" ] || [ -x "$DIR_PATCH/custom_ui/$req" ]; then
 			echo "ERROR: Invalid permissions on $DIR_PATCH/custom_ui/$req" >&2
 			exit 1

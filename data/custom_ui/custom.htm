@@ -319,7 +319,7 @@ body.cp-layout { margin: 0; }
           <thead><tr><th>Dịch vụ</th><th>Trạng thái</th><th>Thiết lập</th></tr></thead>
           <tbody id="svc-group-b"></tbody></table></div>
         </details></section>
-      <section class="cp-panel"><h2>Thiết bị</h2><section class="cp-panel"><h2>Thiết bị trong mạng</h2><p class="cp-stat-sub">Xem danh sách thường dùng trên giao diện Xiaomi gốc.</p><details class="cp-disclosure" id="cp-device-manager"><summary>Trust / Pause / Resume / Wake-on-LAN</summary><div class="cp-detail-body"><section class="cp-panel" id="cp-view-devices" aria-labelledby="cp-title-devices">
+      <section class="cp-panel"><h2>Thiết bị</h2><section class="cp-panel"><h2>Thiết bị trong mạng</h2><p class="cp-stat-sub">Xem danh sách thường dùng trên giao diện Xiaomi gốc.</p><details class="cp-disclosure" id="cp-device-manager"><summary>IP cố định · Trust / Pause / Resume / Wake-on-LAN</summary><div class="cp-detail-body"><section class="cp-panel" id="cp-view-devices" aria-labelledby="cp-title-devices">
                     <h2 id="cp-title-devices" tabindex="-1">Thiết bị trong mạng</h2>
                     <div class="cp-toolbar">
                         <input type="search" id="device-search" class="cp-input" aria-label="Tìm thiết bị" placeholder="Tìm theo tên, IP hoặc MAC"><button type="button" id="btn-refresh-devices" class="cp-btn cp-btn-sm">Cập nhật thiết bị</button>
@@ -461,6 +461,45 @@ body.cp-layout { margin: 0; }
             (device.private_mac ? 'MAC riêng tư' : device.vendor) || 'Thiết bị chưa đặt tên';
     }
 
+    var DHCP_ERRORS = {
+        invalid: 'Địa chỉ IPv4 hoặc MAC không hợp lệ.',
+        subnet: 'Địa chỉ phải thuộc subnet LAN.',
+        reserved_address: 'Địa chỉ dành cho router, mạng hoặc broadcast.',
+        duplicate: 'Địa chỉ đã được dành riêng cho thiết bị khác.',
+        occupied: 'Địa chỉ hoặc MAC xung đột với lease, ARP hoặc cấu hình ethers.',
+        runtime_conflict: 'Cấu hình DHCP đang chạy có xung đột hoặc dùng nguồn đặt chỗ khác.',
+        changed: 'IP cố định đã thay đổi. Hãy cập nhật danh sách rồi thử lại.',
+        complex: 'Mục DHCP có cấu hình riêng. Hãy quản lý bằng công cụ đã tạo mục này.',
+        busy: 'Một thay đổi DHCP đang được xử lý.',
+        pending: 'Cấu hình DHCP đang có thay đổi khác. Hãy áp dụng hoặc hoàn tác thay đổi đó trước.',
+        rolled_back: 'Áp dụng không thành công. Đã khôi phục cấu hình DHCP trước đó.',
+        rollback_failed: 'Chưa xác nhận được khôi phục DHCP. Kiểm tra cấu hình qua SSH.',
+        recovery_pending: 'Có bản sao lưu DHCP chờ kiểm tra qua SSH.'
+    };
+    var reservationBusy = false;
+
+    function changeReservation(device, removing) {
+        if (reservationBusy) return;
+        var old = device.reservation_ip || '';
+        var params = { action: removing ? 'device_unreserve' : 'device_reserve', mac: device.mac, expected: old };
+        if (removing) {
+            if (!window.confirm('Bỏ IP cố định ' + old + ' của ' + deviceName(device) + '?')) return;
+        } else {
+            var ip = window.prompt('Nhập IPv4 cố định. Thiết bị đặt IP thủ công hoặc ngoại tuyến có thể chưa xuất hiện trong dữ liệu kiểm tra.', old || device.ip || '');
+            if (ip === null) return;
+            params.ip = $.trim(ip);
+        }
+        reservationBusy = true;
+        apiCall(params, function(err, res) {
+            reservationBusy = false;
+            var success = !err && res && res.ok;
+            toast(success ? (removing ? 'Đã bỏ IP cố định. Thiết bị có thể cần kết nối lại.' :
+                'Đã lưu IP cố định. Thiết bị có thể cần gia hạn DHCP hoặc kết nối lại.') :
+                ((res && DHCP_ERRORS[res.code]) || 'Không thể cập nhật IP cố định.'), !success);
+            refreshDevices(true);
+        });
+    }
+
     function renderDevices() {
         var devices = knownDevices.slice().sort(function(a, b) {
             var aNew = a.active && !a.trusted;
@@ -483,7 +522,7 @@ body.cp-layout { margin: 0; }
         var body = $('#device-list-body').empty();
         if (search) {
             devices = devices.filter(function(device) {
-                return [deviceName(device), device.ip, device.mac].join(' ').toLowerCase().indexOf(search) >= 0;
+                return [deviceName(device), device.ip, device.reservation_ip, device.mac].join(' ').toLowerCase().indexOf(search) >= 0;
             });
         }
         if (!devices.length) {
@@ -499,18 +538,33 @@ body.cp-layout { margin: 0; }
                 var pauseLabel = device.pause_pending ? 'Đang chờ tạm dừng' : (device.pause_verified ? 'Đã tạm dừng' : 'Đã lưu lệnh tạm dừng');
                 status.append(' ').append($('<span>').addClass('cp-badge cp-badge-warn').text(pauseLabel));
             }
+            var ipStatus = device.reservation_ip ? 'IP cố định DHCP' :
+                (device.leased ? 'IP động (lease DHCP)' : 'Chưa rõ cách cấp IP');
+            status.append(' ').append($('<span>').addClass('cp-stat-sub')
+                .attr('title', device.reservation_ip ? ipStatus + ' ' + device.reservation_ip : ipStatus)
+                .text(device.reservation_ip ? '🔒 ' + ipStatus : ipStatus));
             item.append($('<summary>').append($('<span>').addClass('cp-device-summary').append(
                 $('<strong>').text(deviceName(device)), $('<span>').text(device.ip || '—'), status
             )));
             var meta = $('<div>').addClass('cp-device-meta').append(
                 $('<code>').text(device.mac), $('<span>').addClass('cp-stat-sub').text(device.trusted ? 'Tin cậy' : 'Chưa tin cậy')
             );
+            if (device.reservation_ip && (device.reservation_ip !== device.ip || device.reservation_ips.length > 1)) {
+                meta.append($('<span>').text('IP cố định DHCP ' + device.reservation_ips.join(', ')));
+            }
             if (device.private_mac) meta.append($('<span>').addClass('cp-stat-sub').text('MAC riêng tư'));
             var actions = $('<div>').addClass('cp-btn-group');
             function addButton(label, callback, disabled) {
                 actions.append($('<button>', { type: 'button' }).addClass('cp-btn cp-btn-sm')
                     .text(label).prop('disabled', !!disabled).on('click', callback));
             }
+            function addReservationButton(icon, label, removing) {
+                actions.append($('<button>', { type: 'button', title: label, 'aria-label': label })
+                    .addClass('cp-btn cp-btn-sm').text(icon).on('click', function() { changeReservation(device, removing); }));
+            }
+            if (device.reservation_editable) addReservationButton('✎', 'Sửa IP cố định', false);
+            if (device.reservation_removable) addReservationButton('×', 'Bỏ IP cố định', true);
+            if (device.reservation_available) addReservationButton('🔒', 'Cố định IP', false);
             if (!device.saved_only) {
                 addButton('Đổi tên', function() {
                     var name = window.prompt('Nhập tên thiết bị. Để trống để xóa tên tự đặt.', device.alias || '');
@@ -542,12 +596,13 @@ body.cp-layout { margin: 0; }
     $('#btn-refresh-devices').on('click', function() { refreshDevices(); });
 
     function refreshDevices(force) {
-        if (deviceLoading) return;
+        if (deviceLoading && !force) return;
         var request = ++deviceRequest;
         deviceLoading = true;
         $('#device-list-status').text('Đang cập nhật…');
         apiCall({ action: 'devices' }, function(err, res) {
-            if (request !== deviceRequest || !$('#cp-device-manager').prop('open')) {
+            if (request !== deviceRequest) return;
+            if (!$('#cp-device-manager').prop('open')) {
                 deviceLoading = false;
                 return;
             }
@@ -556,7 +611,8 @@ body.cp-layout { margin: 0; }
                 $('#device-list-status').text((res && res.err) || 'Không cập nhật được thiết bị. Dữ liệu trước đó vẫn được giữ.');
                 return;
             }
-            $('#device-list-status').text('Cập nhật lúc ' + fmtClock(new Date()));
+            $('#device-list-status').text('Cập nhật lúc ' + fmtClock(new Date()) +
+                (res.dhcp_available ? '' : ' · Không đọc được IP cố định DHCP'));
             $('#device-pause-status').text(res.pause_available
                 ? 'Tạm dừng chỉ áp dụng với kết nối Internet mới. Thiết bị vẫn dùng được mạng nội bộ.'
                 : (res.pause_status === 'ipv6_unavailable'
