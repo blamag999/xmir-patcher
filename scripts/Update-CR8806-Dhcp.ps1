@@ -10,12 +10,12 @@ import sys
 import tarfile
 import urllib.request
 
-commit = "6cef96757fea08633542ecda2bb66adbed7110c8"
+commit = "3d7c39f471f11c420219e62456e6f259efe9333b"
 base = f"https://raw.githubusercontent.com/blamag999/xmir-patcher/{commit}/data/custom_ui"
 files = {
     "custom.htm": "f0ef9a83a5322bb8d6b8d0cb8e14a34d7161dfc09a0459f7954377941319be66",
     "custom.lua": "a4af01d15175fb29947aee5b4faac108793ee37872cd5fa8d81ac8dfe45ecbae",
-    "dhcp_reservation.lua": "dbc66229902c6d3c32b5af0bdddcbc0a607708dec2c8661e450b04c666dbb505",
+    "dhcp_reservation.lua": "a0e7b3af11e93e70b244a438ba0271e1aed788d3c502963ec34ee0452523cace",
 }
 
 remote = r"""
